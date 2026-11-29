@@ -4,10 +4,11 @@
  * 現場は工程表の gk_sites を読むだけ（書かない）。工程表への送信だけ RPC sz_send_to_koutei を通す。
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Model, Overrides } from './model';
+import type { Overrides } from './model';
+import type { AnyModel } from './engine';
 
 export interface SiteRow { id: string; name: string; site_code: string; drawings: number }
-export interface DrawingRow { id: string; site_id: string; title: string; status: string; updated_at: string; model: Model }
+export interface DrawingRow { id: string; site_id: string; title: string; status: string; updated_at: string; model: AnyModel }
 export interface MeasRow {
   id: string; path: string; view: string; elev_key: string | null;
   plan_value: number | null; measured_value: number | null; measured_text: string | null;
@@ -24,7 +25,7 @@ export interface MeetingRow {
 export interface Store {
   listSites(): Promise<SiteRow[]>;
   listDrawings(siteId: string): Promise<DrawingRow[]>;
-  createDrawing(siteId: string, title: string, model: Model): Promise<string>;
+  createDrawing(siteId: string, title: string, model: AnyModel): Promise<string>;
   loadMeasurements(drawingId: string): Promise<MeasRow[]>;
   addMeasurement(drawingId: string, m: { path: string; view: string; elev_key?: string | null; plan: number | string | null; value: number | string | null; note?: string }): Promise<void>;
   undoMeasurement(id: string): Promise<void>;
@@ -122,15 +123,15 @@ export function supabaseStore(sb: SupabaseClient): Store {
 }
 
 /** /?demo 用。保存はしない（画面を閉じると消える） */
-export function demoStore(model: Model): Store {
+export function demoStore(model: AnyModel): Store {
   const rows: MeasRow[] = [];
   const meetings: MeetingRow[] = [];
   let seq = 0;
   const id = () => `demo-${++seq}`;
   const drawing: DrawingRow = { id: 'demo-drawing', site_id: 'demo', title: model.project, status: 'draft', updated_at: new Date().toISOString(), model };
   return {
-    async listSites() { return [{ id: 'demo', name: 'ピクセル新宿405号室（見本）', site_code: '26-161', drawings: 1 }]; },
-    async siteName() { return { name: 'ピクセル新宿405号室（見本）', site_code: '26-161' }; },
+    async listSites() { return [{ id: 'demo', name: `${model.project}（見本）`, site_code: model.project.split(' ')[0], drawings: 1 }]; },
+    async siteName() { return { name: `${model.project}（見本）`, site_code: model.project.split(' ')[0] }; },
     async listDrawings() { return [drawing]; },
     async createDrawing() { return drawing.id; },
     async loadMeasurements() { return rows.slice(); },

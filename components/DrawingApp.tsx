@@ -5,12 +5,14 @@
  * 電波が弱くて保存できなかった実測は端末に預けて、つながったら送る。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { applyOverrides, pathLabel, planValue, type Model } from '../lib/sz/model';
-import { checks, fmt, levelName, resolve } from '../lib/sz/checks';
+import { levelName } from '../lib/sz/checks';
+import { engineFor, type AnyModel } from '../lib/sz/engine';
 import { LAYERS, type LayerId } from '../lib/sz/layers';
 import { overridesFrom, type MeasRow, type Store } from '../lib/sz/store';
 import PlanView from './PlanView';
 import ElevView, { ELEVS } from './ElevView';
+import PlanBands from './PlanBands';
+import ElevBands, { elevListB } from './ElevBands';
 import EditSheet from './EditSheet';
 import MeetingPanel from './MeetingPanel';
 
@@ -20,7 +22,7 @@ interface Props {
   store: Store;
   siteId: string;
   drawingId: string;
-  base: Model;
+  base: AnyModel;
   title: string;
   readOnly: boolean;
   onBack: () => void;
@@ -50,7 +52,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     const t = sp.get('tab');
     if (t === 'plan' || t === 'elev' || t === 'list' || t === 'meet') setTab(t);
     const e = sp.get('e');
-    if (e && ELEVS.some((x) => x.key === e)) setElev(e);
+    if (e) setElev(e);
     const ed = sp.get('edit');
     if (ed) setEdit(ed);
   }, [drawingId]);
@@ -98,26 +100,23 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     })),
   ], [rows, pending]);
   const ov = useMemo(() => overridesFrom(allRows), [allRows]);
-  const { S, meas } = useMemo(() => applyOverrides(base, ov), [base, ov]);
-  const R = useMemo(() => resolve(S, meas), [S, meas]);
-  const A = useMemo(() => checks(S, R), [S, R]);
-  const changed = useMemo(() => new Set(Object.keys(ov).filter((p) => String(planValue(base, p)) !== String(ov[p]))), [ov, base]);
+  const eng = useMemo(() => engineFor(base), [base]);
+  const st = useMemo(() => eng.state(ov), [eng, ov]);
+  const A = st.A;
+  const elevs = useMemo(() => (st.v2 ? elevListB(st.v2.S) : ELEVS), [st]);
+  // 図面に無い面が選ばれていたら最初の面へ（URL で指定した面は残す）
+  useEffect(() => { setElev((cur) => (elevs.some((x) => x.key === cur) ? cur : elevs[0].key)); }, [elevs]);
+  const changed = useMemo(() => new Set(Object.keys(ov).filter((p) => String(eng.plan(p)) !== String(ov[p]))), [ov, eng]);
 
   const cnt = (lv: string) => A.filter((a) => a.lv === lv).length;
   const ord: Record<string, number> = { ng: 0, wa: 1, ok: 2 };
   const sorted = [...A].sort((a, b) => ord[a.lv] - ord[b.lv]);
 
-  const currentOf = (path: string): number | string | null => {
-    const p = path.split('.');
-    if (p[0] === 'm') return R[p[1]]?.v[p[2]] ?? null;
-    if (p[0] === 't') return R[p[1]]?.sum ?? null;
-    if (p[0] === 'adj') { const id = String(planValue(S, path)); return S.chains[p[1] as 'bottom'].segs.find((s) => s.id === id)?.l ?? id; }
-    return planValue(S, path);
-  };
+  const currentOf = (path: string) => eng.current(st, path);
   const viewOf = () => (tab === 'elev' ? 'elev' : tab === 'plan' ? 'plan' : 'form');
 
   const put = async (path: string, value: number | string | null) => {
-    const m = { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: planValue(base, path), value };
+    const m = { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value };
     setEdit(null);
     try {
       await store.addMeasurement(drawingId, m);
@@ -147,21 +146,11 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   };
 
   const changes = useMemo(() => [...changed].map((p) => {
-    const pv = planValue(base, p), cv = currentOf(p);
-    const show = (v: number | string | null) => (v == null ? '—' : typeof v === 'number' ? fmt(v) : v);
-    return { path: p, label: pathLabel(base, p), plan: show(pv), measured: show(cv) };
+    return { path: p, label: eng.label(p), plan: eng.show(st, p, eng.plan(p)), measured: eng.show(st, p, currentOf(p)) };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [changed, base, S, R]);
+  }), [changed, eng, st]);
 
-  const listRows: { group: string; paths: string[] }[] = [
-    ...(['bottom', 'top', 'depth'] as const).map((ck) => ({
-      group: `${S.chains[ck].name}の寸法`,
-      paths: [...S.chains[ck].segs.map((s) => (s.k === 'wall' ? `wt.${ck}.${s.id}` : `m.${ck}.${s.id}`)), `t.${ck}`, `adj.${ck}`],
-    })),
-    { group: '高さ・躯体', paths: Object.keys(S.h).map((k) => `h.${k}`) },
-    { group: '建具', paths: S.doors.flatMap((_, i) => ['W', 'H', 'mik', ...(S.doors[i].id === 'wc' ? ['sw', 'hinge', 'swSide'] : [])].map((k) => `d.${i}.${k}`)) },
-    { group: '器具', paths: S.fix.map((_, i) => `fx.${i}`) },
-  ];
+  const listRows = eng.rows(st);
 
   return (
     <div className="app">
@@ -207,16 +196,18 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       <main className="panel">
         {tab === 'plan' ? (
           <>
-            <PlanView S={S} R={R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} />
+            {st.v1 ? <PlanView S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
+            {st.v2 ? <PlanBands S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
             <p className="hint">寸法の数字・壁をタップすると実測を入れられます。A・B・W・T の丸をタップするとその壁の展開図へ。橙＝実測で変えた所、赤＝NG。</p>
           </>
         ) : null}
         {tab === 'elev' ? (
           <>
             <div className="seg">
-              {ELEVS.map((e) => <button key={e.key} aria-pressed={elev === e.key} onClick={() => setElev(e.key)}>{e.name}</button>)}
+              {elevs.map((e) => <button key={e.key} aria-pressed={elev === e.key} onClick={() => setElev(e.key)}>{e.name}</button>)}
             </div>
-            <ElevView elevKey={elev} S={S} R={R} A={A} changed={changed} visible={visible} onEdit={setEdit} />
+            {st.v1 ? <ElevView elevKey={elev} S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
+            {st.v2 ? <ElevBands elevKey={elev} S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
             <p className="hint">右の高さ・下の幅の数字をタップすると実測を入れられます。平面と同じ値なので、ここで変えると平面と判定も変わります。</p>
           </>
         ) : null}
@@ -228,12 +219,11 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
                 <table>
                   <tbody>
                     {g.paths.map((p) => {
-                      const pv = p.startsWith('adj.') ? (base.chains[p.split('.')[1] as 'bottom'].segs.find((s) => s.id === planValue(base, p))?.l ?? null) : planValue(base, p);
-                      const cv = currentOf(p), ch = changed.has(p);
-                      const show = (v: number | string | null) => (v == null ? '—' : typeof v === 'number' ? fmt(v) : v);
+                      const pv = eng.plan(p), cv = currentOf(p), ch = changed.has(p);
+                      const show = (v: number | string | null) => eng.show(st, p, v);
                       return (
                         <tr key={p} onClick={() => setEdit(p)}>
-                          <td>{pathLabel(base, p).replace(`${S.chains.bottom.name}・`, '').replace(`${S.chains.top.name}・`, '').replace(`${S.chains.depth.name}・`, '')}</td>
+                          <td>{eng.label(p).replace(`${g.group.replace(/の寸法$/, '')}・`, '')}</td>
                           <td className="r num">{show(pv)}</td>
                           <td className={'r num' + (ch ? ' chg' : '')}>{ch ? show(cv) : ''}</td>
                         </tr>
@@ -244,7 +234,14 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
               </div>
             ))}
             <h3>壁の構成</h3>
-            <table><tbody>{Object.entries(S.walls).map(([k, w]) => <tr key={k}><td>{k}</td><td>{w.n}</td><td className="r num">{fmt(w.t)}</td></tr>)}</tbody></table>
+            <table><tbody>{Object.entries((st.v1?.S ?? st.v2!.S).walls).map(([k, w]) => <tr key={k}><td>{k}</td><td>{w.n}</td><td className="r num">{w.t}</td></tr>)}</tbody></table>
+            {st.v2 ? (
+              <>
+                <h3>図面から読めず仮に置いた値</h3>
+                <ul className="plain">{st.v2.S.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
+                <p className="hint">起こした図面：{st.v2.S.source}</p>
+              </>
+            ) : null}
           </div>
         ) : null}
         {tab === 'meet' ? (
@@ -253,7 +250,8 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       </main>
 
       {edit ? (
-        <EditSheet path={edit} base={base} S={S} current={currentOf(edit)} plan={planValue(base, edit)}
+        <EditSheet path={edit} label={eng.label(edit)} options={eng.choices(st, edit)}
+          current={eng.show(st, edit, currentOf(edit))} currentRaw={currentOf(edit)} plan={eng.show(st, edit, eng.plan(edit))}
           changed={changed.has(edit)} readOnly={readOnly}
           onSave={(v) => void put(edit, v)} onReset={() => void put(edit, null)} onClose={() => setEdit(null)} />
       ) : null}

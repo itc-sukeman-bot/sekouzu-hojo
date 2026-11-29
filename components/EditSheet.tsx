@@ -1,15 +1,14 @@
 'use client';
 /** 実測の入力シート（画面下に出る）。数値は数字キーボード、構成や開き勝手は選択肢 */
 import { useEffect, useRef, useState } from 'react';
-import { pathLabel, type Model } from '../lib/sz/model';
-import { fmt } from '../lib/sz/checks';
 
 interface Props {
   path: string;
-  base: Model;                    // 図面どおり
-  S: Model;                       // 実測を重ねた今の値
-  current: number | string | null;
-  plan: number | string | null;
+  label: string;
+  options: { v: string; l: string }[] | null;   // 選択肢（壁構成・床構成など）。null なら数字
+  current: string;                 // 表示用
+  currentRaw: number | string | null;
+  plan: string;
   changed: boolean;
   readOnly: boolean;
   onSave: (v: number | string) => void;
@@ -17,22 +16,11 @@ interface Props {
   onClose: () => void;
 }
 
-function choices(path: string, S: Model): { v: string; l: string }[] | null {
-  const p = path.split('.');
-  if (p[0] === 'wt' || path === 'h.wcNorth') return Object.entries(S.walls).map(([k, w]) => ({ v: k, l: `${k}　${w.n}（${w.t}）` }));
-  if (path === 'h.floorRoom' || path === 'h.floorWet') return Object.entries(S.floors).map(([k, f]) => ({ v: k, l: `${k}　${f.n}（${f.layers.reduce((a, l) => a + l[1], 0)}）` }));
-  if (p[0] === 'adj') return S.chains[p[1] as keyof Model['chains']].segs.filter((s) => s.k === 'room').map((s) => ({ v: s.id, l: s.l }));
-  if (p[0] === 'd' && p[2] === 'sw') return ['内開き', '外開き'].map((v) => ({ v, l: v }));
-  if (p[0] === 'd' && (p[2] === 'hinge' || p[2] === 'swSide')) return ['左', '右'].map((v) => ({ v, l: v }));
-  return null;
-}
-
-export default function EditSheet({ path, base, S, current, plan, changed, readOnly, onSave, onReset, onClose }: Props) {
-  const opts = choices(path, S);
-  const [val, setVal] = useState(current == null ? '' : String(current));
+export default function EditSheet({ path, label, options: opts, current, currentRaw, plan, changed, readOnly, onSave, onReset, onClose }: Props) {
+  const [val, setVal] = useState(currentRaw == null ? '' : String(currentRaw));
   const [err, setErr] = useState('');
   const inp = useRef<HTMLInputElement>(null);
-  useEffect(() => { setVal(current == null ? '' : String(current)); setErr(''); inp.current?.focus(); }, [path, current]);
+  useEffect(() => { setVal(currentRaw == null ? '' : String(currentRaw)); setErr(''); inp.current?.focus(); }, [path, currentRaw]);
 
   const ok = () => {
     if (opts) { onSave(val); return; }
@@ -41,17 +29,16 @@ export default function EditSheet({ path, base, S, current, plan, changed, readO
     if (n < 0 || n > 20000) { setErr('0〜20000mmの範囲で入れてください'); return; }
     onSave(n);
   };
-  const show = (v: number | string | null) => (v == null ? '—' : typeof v === 'number' ? fmt(v) : v);
 
   return (
-    <div className="sheet" role="dialog" aria-label={`${pathLabel(base, path)} の実測`}>
+    <div className="sheet" role="dialog" aria-label={`${label} の実測`}>
       <div className="sheethead">
-        <b>{pathLabel(base, path)}</b>
+        <b>{label}</b>
         <button className="x" onClick={onClose} aria-label="閉じる">×</button>
       </div>
       <div className="sheetrow">
-        <span>図面 <b className="num">{show(plan)}</b></span>
-        <span>いま <b className={'num' + (changed ? ' chg' : '')}>{show(current)}</b></span>
+        <span>図面 <b className="num">{plan}</b></span>
+        <span>いま <b className={'num' + (changed ? ' chg' : '')}>{current}</b></span>
       </div>
       {readOnly ? (
         <p className="hint">共有で見ているので入力できません。</p>

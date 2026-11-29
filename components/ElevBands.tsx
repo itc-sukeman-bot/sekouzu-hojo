@@ -1,0 +1,213 @@
+'use client';
+/**
+ * 展開図（v2）。壁の幅は平面の区間・帯から、高さは h・建具・ユニットから取る（展開図は値を持たない）。
+ * 右の高さ・下の幅をタップすると onEdit(path)。'F' は床断面。
+ */
+import { floorThick } from '../lib/sz/model';
+import { geoB, hv, refPath, type BandsModel } from '../lib/sz/grid';
+import { fmt, type Check } from '../lib/sz/checks';
+import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
+import { useWidth } from './useWidth';
+
+interface Props {
+  elevKey: string; S: BandsModel; A: Check[];
+  changed: Set<string>; visible: Set<LayerId>;
+  onEdit: (path: string) => void;
+}
+
+const st = (l: LayerId, color?: string, dash?: string) => ({
+  stroke: color ?? LAYER[l].color, strokeWidth: LAYER[l].w, strokeDasharray: dash ?? LAYER[l].dash,
+  fill: 'none' as const, vectorEffect: 'non-scaling-stroke' as const,
+});
+
+export const elevListB = (S: BandsModel) => [...S.elevs.map((e) => ({ key: e.key, name: e.name })), { key: 'F', name: '床断面' }];
+
+export default function ElevBands(props: Props) {
+  return props.elevKey === 'F' ? <FloorCut {...props} /> : <Wall {...props} />;
+}
+
+function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
+  const [box, Wpx] = useWidth();
+  const e = S.elevs.find((x) => x.key === elevKey) ?? S.elevs[0];
+  if (!e) return null;
+  const g = geoB(S);
+  const room = S.rooms.find((r) => r.id === e.room);
+  const b = g.band[e.width.band];
+  const W = e.width.seg ? (b.seg[e.width.seg].x1 - b.seg[e.width.seg].x0) : b.y1 - b.y0;
+  const wPath = e.width.seg ? `m.${e.width.band}.${e.width.seg}` : `mh.${e.width.band}`;
+  const fl = Number(S.h.fl), slabFL = Number(S.h.slab) - fl;
+  const ch = room && !room.noCeil ? hv(S, room.ch) : slabFL;   // 直天井・UB はスラブ下まで
+  const on = (l: LayerId) => visible.has(l);
+  const fs = Wpx < 520 ? 10 : 12;
+  const m = { l: 14, r: 150, t: 18, b: 40 };
+  const topMM = slabFL + 60, botMM = -fl - 40;
+  const sc = Math.min((Wpx - m.l - m.r) / W, 440 / (topMM - botMM));
+  const Hh = m.t + (topMM - botMM) * sc + m.b;
+  const X = (x: number) => m.l + x * sc;
+  const Y = (y: number) => m.t + (topMM - y) * sc;
+  const ngT = A.filter((a) => a.lv === 'ng').map((a) => a.t);
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  const k = () => `w${i++}`;
+  const levels: { y: number; label: string; path: string | null; layer: LayerId }[] = [
+    ...(room && !room.noCeil ? [{ y: ch, label: `CH${fmt(ch)}`, path: refPath(room.ch), layer: 'kabe' as LayerId }] : []),
+    { y: slabFL, label: `スラブ下 SL+${fmt(Number(S.h.slab))}`, path: 'h.slab', layer: 'kutai' },
+    { y: -fl, label: `SL（FL−${fmt(fl)}）`, path: 'h.fl', layer: 'kutai' },
+  ];
+
+  if (on('kabe')) out.push(<rect key={k()} x={X(0)} y={Y(ch)} width={W * sc} height={ch * sc} {...st('kabe', room && changed.has(`h.${room.ch}`) ? MARK.changed : undefined)} />);
+  if (on('kutai')) {
+    out.push(<line key={k()} x1={X(-200)} y1={Y(slabFL)} x2={X(W + 200)} y2={Y(slabFL)} {...st('kutai')} />);
+    out.push(<line key={k()} x1={X(-200)} y1={Y(-fl)} x2={X(W + 200)} y2={Y(-fl)} {...st('kutai')} />);
+  }
+  if (on('kijun')) out.push(<line key={k()} x1={X(-200)} y1={Y(0)} x2={X(W + 200)} y2={Y(0)} {...st('kijun')} />);
+  // 床の層
+  const ft = room?.floor ? S.floors[String(S.h[room.floor])] : undefined;
+  if (ft && on('yuka')) {
+    let z = 0;
+    for (const [, t] of [...ft.layers].reverse()) { z -= t; out.push(<line key={k()} x1={X(0)} y1={Y(z)} x2={X(W)} y2={Y(z)} {...st('yuka')} />); }
+    if (ft.raised !== false) for (let px = 150; px < W; px += 300) out.push(<line key={k()} x1={X(px)} y1={Y(-floorThick(ft))} x2={X(px)} y2={Y(-fl)} {...st('yuka')} />);
+  }
+
+  for (const it of e.items) {
+    if (!on(it.layer)) continue;
+    const x = hv(S, it.x), w = hv(S, it.w), y0 = hv(S, it.y0), y1 = hv(S, it.y1);
+    const bad = !!it.label && ngT.some((t) => t.includes(it.label!.split(' ')[0]));
+    const over = x + w > W + 0.5;   // 壁からはみ出す
+    const c = bad || over ? MARK.ng : undefined;
+    if (y1 - y0 < 1) out.push(<line key={k()} x1={X(x)} y1={Y(y0)} x2={X(x + w)} y2={Y(y0)} {...st(it.layer, c)} />);
+    else out.push(<rect key={k()} x={X(x)} y={Y(y1)} width={w * sc} height={(y1 - y0) * sc} {...st(it.layer, c, it.layer === 'kutai' ? '5 3' : undefined)} />);
+    const ly = it.lp === 'top' ? Y(y1) + fs + 2 : it.lp === 'bottom' ? Y(y0) - 4 : Y((y0 + y1) / 2) + 4;
+    if (it.label && on('moji') && w * sc > 24) out.push(<text key={k()} x={X(x + Math.min(w, W) / 2)} y={ly} fontSize={fs - 1} textAnchor="middle" fill={c ?? LAYER[it.layer].color}>{it.label}</text>);
+    for (const [ref, v] of [[it.y0, y0], [it.y1, y1]] as const) {
+      const p = refPath(ref);
+      if (!p || levels.some((l) => l.path === p)) continue;
+      let lab: string;
+      if (typeof ref === 'string' && ref.startsWith('sl:')) lab = `${S.hl[ref.slice(3)] ?? it.label ?? ''}${fmt(v + fl)}`;
+      else if (p.startsWith('h.')) lab = `${S.hl[p.slice(2)] ?? it.label ?? ''} ${fmt(v)}`;
+      else lab = `${it.label ?? ''} H${fmt(v)}`;
+      levels.push({ y: v, label: lab, path: p, layer: it.layer });
+    }
+  }
+
+  if (on('sunpo')) {
+    const xr = X(W) + 10;
+    out.push(<line key={k()} x1={xr} y1={Y(slabFL)} x2={xr} y2={Y(-fl)} {...st('sunpo')} />);
+    let lastY = Infinity;
+    for (const lv of [...levels].sort((a, b) => a.y - b.y)) {
+      const py = Y(lv.y);
+      out.push(<line key={k()} x1={xr - 4} y1={py} x2={xr + 4} y2={py} {...st('sunpo')} />);
+      out.push(<line key={k()} x1={X(W)} y1={py} x2={xr - 4} y2={py} {...st('sunpo')} strokeDasharray="1 2" />);
+      const ty = Math.min(py + 4, lastY - fs - 1);
+      lastY = ty;
+      const chg = lv.path ? changed.has(lv.path) : false;
+      out.push(<text key={k()} x={xr + 8} y={ty} fontSize={fs} fill={chg ? MARK.changed : LAYER[lv.layer].color} fontWeight={chg ? 500 : 400}
+        onClick={lv.path ? () => onEdit(lv.path!) : undefined} style={{ cursor: lv.path ? 'pointer' : undefined }}>{lv.label}</text>);
+    }
+    const yb = Y(-fl) + 16;
+    out.push(<line key={k()} x1={X(0)} y1={yb} x2={X(W)} y2={yb} {...st('sunpo')} />);
+    out.push(<line key={k()} x1={X(0)} y1={yb - 4} x2={X(0)} y2={yb + 4} {...st('sunpo')} />);
+    out.push(<line key={k()} x1={X(W)} y1={yb - 4} x2={X(W)} y2={yb + 4} {...st('sunpo')} />);
+    out.push(<text key={k()} x={X(W / 2)} y={yb + fs + 4} fontSize={fs} textAnchor="middle" fill={changed.has(wPath) ? MARK.changed : LAYER.sunpo.color}
+      onClick={() => onEdit(wPath)} style={{ cursor: 'pointer' }}>壁の長さ {fmt(W)}</text>);
+    // 幅が参照（建具・ユニット）の物は、その幅も下に出してタップで直せるようにする
+    let row = 1;
+    for (const it of e.items) {
+      const p = refPath(it.w);
+      if (!p) continue;
+      const x = hv(S, it.x), w = hv(S, it.w);
+      const y2 = yb + (fs + 6) * row + fs;
+      out.push(<text key={k()} x={X(x + Math.min(w, W) / 2)} y={y2} fontSize={fs - 1} textAnchor="middle" fill={x + w > W + 0.5 ? MARK.ng : changed.has(p) ? MARK.changed : LAYER[it.layer].color}
+        onClick={() => onEdit(p)} style={{ cursor: 'pointer' }}>{it.label} W{fmt(w)}{x + w > W + 0.5 ? `（${fmt(x + w - W)}はみ出す）` : ''}</text>);
+      row++;
+    }
+  }
+
+  const rows = e.items.filter((it) => refPath(it.w)).length;
+  const H2 = Hh + rows * (fs + 6);
+  return (
+    <div ref={box} className="fig">
+      <svg width={Wpx} height={H2} viewBox={`0 0 ${Wpx} ${H2}`} role="img" aria-label={`展開図 ${e.name}`}>
+        <rect x={0} y={0} width={Wpx} height={H2} fill="#fff" />
+        {out}
+      </svg>
+    </div>
+  );
+}
+
+/** 床断面：床構成を持つ部屋を並べる。SL→支持脚→層→FL。水回りは排水管と勾配 */
+function FloorCut({ S, A, changed, visible, onEdit }: Props) {
+  const [box, Wpx] = useWidth();
+  const H = S.h;
+  const fl = Number(H.fl);
+  const on = (l: LayerId) => visible.has(l);
+  const fs = Wpx < 520 ? 10 : 12;
+  const ng = A.filter((a) => a.lv === 'ng').map((a) => a.t);
+  // 床構成ごとに1列（同じ構成の部屋はまとめる）
+  const cols: { key: string; rooms: string[]; wet: boolean }[] = [];
+  for (const r of S.rooms) {
+    if (!r.floor) continue;
+    const c = cols.find((x) => x.key === r.floor);
+    if (c) { c.rooms.push(r.n); c.wet ||= !!r.wet; } else cols.push({ key: r.floor, rooms: [r.n], wet: !!r.wet });
+  }
+  const topMM = 45, botMM = -fl - 40;          // FL基準（0＝FL、−fl＝SL）
+  const sc = Math.min(2.4, 300 / (topMM - botMM));
+  const Hh = 30 + (topMM - botMM) * sc + 40;
+  const Y = (mm: number) => 30 + (topMM - mm) * sc;
+  const colW = (Wpx - 20) / Math.max(1, cols.length);
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  const k = () => `c${i++}`;
+  cols.forEach((c, ci) => {
+    const x0 = 10 + ci * colW, w = colW - 24;
+    const ft = S.floors[String(H[c.key])];
+    const p = `h.${c.key}`;
+    out.push(<text key={k()} x={x0} y={14} fontSize={fs} fill={changed.has(p) ? MARK.changed : LAYER.moji.color} onClick={() => onEdit(p)} style={{ cursor: 'pointer' }}>{c.rooms.join('・')}</text>);
+    out.push(<text key={k()} x={x0} y={14 + fs + 2} fontSize={fs - 1} fill={LAYER.yuka.color} onClick={() => onEdit(p)} style={{ cursor: 'pointer' }}>{String(H[c.key])}　{ft?.n ?? ''}</text>);
+    if (on('kutai')) out.push(<line key={k()} x1={x0} y1={Y(-fl) + 0} x2={x0 + w} y2={Y(-fl)} {...st('kutai')} />);
+    if (!ft) return;
+    const thick = floorThick(ft);
+    const raised = ft.raised !== false;
+    const base = raised ? -thick : -thick;     // 層の下端（FL基準）
+    const legBad = ng.some((t) => t.startsWith(c.rooms[0]) && t.includes('置床'));
+    if (raised && on('yuka')) {
+      for (let px = 18; px < w; px += Math.max(40, w / 4)) {
+        out.push(<rect key={k()} x={x0 + px - 3} y={Y(base)} width={6} height={Math.max(0, (base + fl) * sc)} {...st('yuka', legBad ? MARK.ng : undefined)} />);
+      }
+    }
+    let z = base;
+    for (const [nm, t] of ft.layers) {
+      if (on('yuka')) out.push(<rect key={k()} x={x0} y={Y(z + t)} width={w} height={Math.max(0.5, t * sc)} {...st('yuka')} />);
+      if (on('moji') && t * sc >= fs - 2) out.push(<text key={k()} x={x0 + 4} y={Y(z + t / 2) + 4} fontSize={fs - 1} fill={LAYER.yuka.color}>{nm} {fmt(t)}</text>);
+      z += t;
+    }
+    if (!raised && on('moji')) out.push(<text key={k()} x={x0 + w / 2} y={Y((base - fl) / 2) + 4} fontSize={fs - 1} textAnchor="middle" fill={LAYER.kutai.color}>既存の床（直貼り）</text>);
+    if (on('kijun')) out.push(<line key={k()} x1={x0 - 4} y1={Y(0)} x2={x0 + w + 4} y2={Y(0)} {...st('kijun')} />);
+    out.push(<text key={k()} x={x0 + w} y={Y(0) - 4} fontSize={fs} textAnchor="end" fill={changed.has('h.fl') ? MARK.changed : LAYER.sunpo.color} onClick={() => onEdit('h.fl')} style={{ cursor: 'pointer' }}>FL＝SL+{fmt(fl)}</text>);
+    if (raised) {
+      out.push(<text key={k()} x={x0 + w / 2} y={Y((base - fl) / 2) + 4} fontSize={fs} textAnchor="middle" fill={legBad ? MARK.ng : LAYER.yuka.color}>脚{fmt(fl - thick)}</text>);
+      out.push(<text key={k()} x={x0 + w / 2} y={Y(-fl) + fs + 6} fontSize={fs - 1} textAnchor="middle" fill={LAYER.sunpo.color} onClick={() => onEdit('h.legMin')} style={{ cursor: 'pointer' }}>床{fmt(thick)}／脚{fmt(Number(H.legMin))}〜{fmt(Number(H.legMax))}</text>);
+    }
+    if (c.wet && raised) {
+      const bad = ng.some((t) => t.includes('排水'));
+      const run = Number(H.drainRun), r = Number(H.drainOD) / 2;
+      const drop = run > 0 ? run / Number(H.drainSlope) : 0;
+      const yUp = -fl + r + 10 + drop, yDn = -fl + r + 10;
+      const col = bad ? MARK.ng : LAYER.kigu.color;
+      if (on('kigu')) {
+        out.push(<line key={k()} x1={x0 + 10} y1={Y(yUp + r)} x2={x0 + w - 10} y2={Y(yDn + r)} {...st('kigu', col)} />);
+        out.push(<line key={k()} x1={x0 + 10} y1={Y(yUp - r)} x2={x0 + w - 10} y2={Y(yDn - r)} {...st('kigu', col)} />);
+      }
+      out.push(<text key={k()} x={x0 + w / 2} y={Y(yUp + r) - 4} fontSize={fs - 1} textAnchor="middle" fill={col} onClick={() => onEdit('h.drainRun')} style={{ cursor: 'pointer' }}>
+        {run > 0 ? `排水φ${fmt(Number(H.drainOD))} 1/${fmt(Number(H.drainSlope))} 横引${fmt(run)}` : '排水 横引き長さ未入力'}</text>);
+    }
+  });
+  return (
+    <div ref={box} className="fig">
+      <svg width={Wpx} height={Hh} viewBox={`0 0 ${Wpx} ${Hh}`} role="img" aria-label="床断面">
+        <rect x={0} y={0} width={Wpx} height={Hh} fill="#fff" />
+        {out}
+      </svg>
+    </div>
+  );
+}

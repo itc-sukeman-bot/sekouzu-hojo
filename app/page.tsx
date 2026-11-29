@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { createClient, hasSupabaseConfig } from '../lib/supabase';
 import { PIXEL405, type Model } from '../lib/sz/model';
+import { WIN339 } from '../lib/sz/models/win339';
+import { isBands, type AnyModel } from '../lib/sz/engine';
 import { demoStore, supabaseStore, type DrawingRow, type SiteRow, type Store } from '../lib/sz/store';
 import DrawingApp from '../components/DrawingApp';
 import LoginPage from '../components/LoginPage';
@@ -25,10 +27,10 @@ const writeLoc = (l: Loc) => {
 };
 
 export default function Page() {
-  const [demo, setDemo] = useState<boolean | null>(null);
-  const demoS = useMemo(() => demoStore(PIXEL405), []);
-  useEffect(() => { setDemo(new URLSearchParams(window.location.search).has('demo')); }, []);
-  if (demo === null) return null;
+  const [demo, setDemo] = useState<string | null | undefined>(undefined);
+  useEffect(() => { const sp = new URLSearchParams(window.location.search); setDemo(sp.has('demo') ? (sp.get('demo') || '405') : null); }, []);
+  const demoS = useMemo(() => (demo === 'win' ? demoStore(WIN339) : demoStore(PIXEL405)), [demo]);
+  if (demo === undefined) return null;
   if (demo) return <Shell store={demoS} me="見本" onSignOut={null} />;
   return <Authed />;
 }
@@ -120,14 +122,19 @@ function SitePage({ store, siteId, onOpen, onBack }: { store: Store; siteId: str
     void reload();
   }, [store, siteId, reload]);
 
-  const create = async (model: Model, title: string) => {
+  const create = async (model: AnyModel, title: string) => {
     try { const id = await store.createDrawing(siteId, title, model); onOpen(id); }
     catch (e) { setMsg('作れませんでした：' + (e instanceof Error ? e.message : String(e))); }
   };
   const fromPaste = () => {
     try {
       const j = JSON.parse(paste);
-      const model: Model = j.model ?? j.state ?? j;
+      const model: AnyModel = j.model ?? j.state ?? j;
+      if (isBands(model)) {
+        if (!model.bands?.length || !model.h) throw new Error('bands と h が入っていません');
+        void create(model, model.project || '図面');
+        return;
+      }
       if (!model.chains || !model.h) throw new Error('chains と h が入っていません');
       void create({ ...PIXEL405, ...model }, model.project || '図面');
     } catch (e) { setMsg('読めませんでした：' + (e instanceof Error ? e.message : String(e))); }
@@ -183,6 +190,8 @@ function DrawingLoader({ store, siteId, drawingId, onBack }: { store: Store; sit
   if (err) return <div className="notice"><div className="noticebox"><p>{err}</p><button className="btn" onClick={onBack}>戻る</button></div></div>;
   if (!d) return <div className="notice"><div className="noticebox">読み込み中…</div></div>;
   // 古い図面データに無い項目は見本の値で補う（model_version を上げるまでのつなぎ）
-  const base: Model = { ...PIXEL405, ...d.model, h: { ...PIXEL405.h, ...d.model.h }, walls: { ...PIXEL405.walls, ...d.model.walls }, floors: { ...PIXEL405.floors, ...(d.model.floors ?? {}) } };
+  const dm = d.model as AnyModel;
+  const base: AnyModel = isBands(dm) ? dm
+    : { ...PIXEL405, ...dm, h: { ...PIXEL405.h, ...dm.h }, walls: { ...PIXEL405.walls, ...dm.walls }, floors: { ...PIXEL405.floors, ...(dm.floors ?? {}) } };
   return <DrawingApp store={store} siteId={siteId} drawingId={drawingId} base={base} title={d.title} readOnly={!canEdit} onBack={onBack} />;
 }

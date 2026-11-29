@@ -72,3 +72,20 @@ eq('両方空は図面どおり', overridesFrom([row('h.beam', 2100, '1'), row('
 eq('文字の上書き', overridesFrom([row('h.wcNorth', null, '1', { measured_text: 'L50' })]), { 'h.wcNorth': 'L50' });
 console.log(`${pass} passed, ${fail} failed (with store)`);
 if (fail) process.exit(1);
+
+// 9. ウィン青山（v2：帯×区間）
+import { WIN339 } from '../lib/sz/models/win339';
+import { applyB, checksB, geoB } from '../lib/sz/grid';
+const wb = (ov: Overrides) => checksB(applyB(WIN339, ov));
+const wA = wb({});
+eq('ウィン青山 件数', count(wA), { ng: 4, wa: 4, ok: 14 });
+eq('ウィン青山 NG', wA.filter((a) => a.lv === 'ng').map((a) => a.t), [
+  'UB LIXIL BW-1014LBE 据付寸法', '開き戸 W850（廊下｜洋室） 高さ', '上吊片引戸 W1450（廊下｜洗面室） 開口幅', '上吊片引戸 W1450（廊下｜洗面室） 高さ']);
+eq('帯の幅がそろう', Object.values(geoB(WIN339).band).map((b) => b.sum), [2745, 2745, 2745, 2745]);
+eq('浴室の奥行き1110でUB OK', wb({ 'mh.b2': 1110 }).find((a) => a.t.endsWith('据付寸法'))?.lv, 'ok');
+eq('トイレ帯1450で引戸OK', wb({ 'mh.b3': 1450 }).find((a) => a.t === '上吊片引戸 W1450（廊下｜洗面室） 開口幅')?.lv, 'ok');
+eq('廊下CH2050で扉高さOK', wb({ 'h.chCor': 2050 }).filter((a) => a.t.endsWith(' 高さ')).map((a) => a.lv), ['ok', 'ok']);
+eq('壁をL50にすると引戸の壁厚NG', wb({ 'wt.b3.wsd': 'L50' }).find((a) => a.t === '上吊片引戸 W1450（廊下｜洗面室） 壁厚')?.lv, 'ng');
+eq('奥行きを足すと縦の差が縮む', wb({ 'mh.b4': 4870 }).some((a) => a.t.startsWith('縦（南北）')), false);
+console.log(`${pass} passed, ${fail} failed (with win339)`);
+if (fail) process.exit(1);
