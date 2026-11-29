@@ -147,7 +147,7 @@ function Wall({ elevKey, S, A, changed, visible, onEdit, drag }: Props) {
   }
 
   // 電気：この面（見る向きの壁）にある器具を、平面の位置から置く
-  const elecHere = (S.elec ?? []).map((el, ei) => ({ el, ei })).filter(({ el }) => el.room === e.room && el.side === look && el.h != null);
+  const elecHere = (S.elec ?? []).map((el, ei) => ({ el, ei })).filter(({ el }) => !el.off && el.room === e.room && el.side === look && el.h != null);
   const labRows: { x0: number; x1: number; y: number }[] = [];
   if (on('denki')) for (const { el, ei } of [...elecHere].sort((p, q) => (q.el.h ?? 0) - (p.el.h ?? 0))) {
     const p = elecPos(g, el);
@@ -266,7 +266,14 @@ function Wall({ elevKey, S, A, changed, visible, onEdit, drag }: Props) {
       const gr = g.room[el.room];
       const along = el.side === 'N' || el.side === 'S' ? gr.x1 - gr.x0 : gr.y1 - gr.y0;
       const yC = el.k === 'ac' ? el.h! + 150 : el.h!;
-      grip(`ge${ei}`, X(flip ? W - pos : pos), Y(yC), { paths: [`e.${ei}.h`, `e.${ei}.at`], axis: 'auto', tap: `e.${ei}.h`,
+      // そろえ先：同じ部屋のほかの器具の高さ・標準の高さ、この面のほかの器具の位置
+      const hs = [...new Map([
+        ...(S.elec ?? []).filter((o) => !o.off && o !== el && o.h != null && o.room === el.room).map((o) => [o.h!, o.n.replace(/（.*）/, '')] as const),
+        [250, '標準コンセント250'], [1200, '標準スイッチ1200'], [1100, '洗面・洗濯1100'],
+      ]).entries()];
+      const snapY = hs.map(([h, n]) => ({ d: h - el.h!, name: `${n} H${fmt(h)}` }));
+      const snapX = elecHere.filter((o) => o.el !== el).map((o) => ({ d: dir * (o.el.at - el.at), name: o.el.n.replace(/（.*）/, '') }));
+      grip(`ge${ei}`, X(flip ? W - pos : pos), Y(yC), { paths: [`e.${ei}.h`, `e.${ei}.at`], axis: 'auto', tap: `e.${ei}.h`, snapX, snapY,
         calc: (dx, dy) => [Math.max(0, el.h! + dy), Math.max(0, Math.min(along, el.at + dir * dx))],
         label: (v) => `${el.n.replace(/（.*）/, '')} H=${f(Number(v[0]))}・端から${f(Number(v[1]))}` }, 22, 22);
     }

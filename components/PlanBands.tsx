@@ -7,8 +7,8 @@
  *   注記レイヤー：建具の W×H・有効開口・品番、壁の構成と厚み、UB の外寸と据付寸法、器具の大きさ
  * 区間の数字・帯の奥行き（左）・壁・建具・器具・注記をタップすると onEdit(path)。
  */
-import { useState } from 'react';
-import { DEDICATED, doorNo, doorRect, elecPos, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
+import { useRef, useState } from 'react';
+import { DEDICATED, ELEC_NAME, doorNo, doorRect, elecPos, type BElec, type ElecKind, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
@@ -20,7 +20,7 @@ interface Props {
   changed: Set<string>; visible: Set<LayerId>;
   onEdit: (path: string) => void; onElev: (key: string) => void;
   /** 編集モード：つまんで動かす（step＝吸着の刻み mm） */
-  drag?: { step: number; out: DragOut };
+  drag?: { step: number; out: DragOut; link: boolean };
 }
 
 const DED = (n: string) => DEDICATED.some((w) => n.includes(w));
@@ -38,6 +38,9 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
   const m = { l: 66, r: 46, t: 40, b: 16 };
   const sc = (Wz - m.l - m.r) / g.W;
   const dragger = useDrag(sc, drag?.step ?? 10, drag?.out ?? { onPreview: () => {}, onCommit: () => {}, onTap: () => {} });
+  const [sel, setSel] = useState<number | null>(null);         // 編集モードで選んだ電気
+  const [placing, setPlacing] = useState<number | null>(null);  // パレットで選んだ器具（置く所をタップ待ち）
+  const svgRef = useRef<SVGSVGElement>(null);
   const Hh = m.t + g.Hy * sc + m.b;
   const X = (x: number) => m.l + x * sc;
   const Y = (y: number) => m.t + y * sc;
@@ -288,8 +291,8 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
     };
     // 配線（スイッチ → 照明）：細い実線
     for (const el of E) {
-      if (!el.sw) continue;
-      const s0 = E.find((x) => x.id === el.sw);
+      if (!el.sw || el.off) continue;
+      const s0 = E.find((x) => !x.off && x.id === el.sw);
       const a1 = at(el), a0 = s0 ? at(s0) : null;
       if (!a1 || !a0) continue;
       const mx = (a0.x + a1.x) / 2, my = (a0.y + a1.y) / 2, bend = 0.18;
@@ -297,6 +300,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
       out.push(<path key={k()} d={`M${X(a0.x)} ${Y(a0.y)} Q${X(qx)} ${Y(qy)} ${X(a1.x)} ${Y(a1.y)}`} stroke={LAYER.denki.color} strokeWidth={0.5} fill="none" opacity={0.7} vectorEffect="non-scaling-stroke" />);
     }
     E.forEach((el, ei) => {
+      if (el.off) return;
       const p = at(el);
       if (!p) return;
       const cx = X(p.x), cy = Y(p.y);
@@ -369,24 +373,49 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
     };
     const segLen = (b: string, sg: string) => { const x = g.band[b]?.seg[sg]; return x ? x.x1 - x.x0 : 0; };
     // 区間の境目・壁：左の部屋を広げたら右の部屋を同じだけ縮める（帯の幅は変えない）
-    for (const b of S.bands) {
+    type BH = { bi: number; band: string; faces: number[]; x: number; pL: string; pR: string; wL: number; wR: number; lL: string; lR: string; tap: string; y0: number; y1: number };
+    const bhs: BH[] = [];
+    S.bands.forEach((b, bi) => {
       const gb = g.band[b.id];
-      const segs = b.segs;
-      for (let i2 = 0; i2 < segs.length; i2++) {
-        const sg = segs[i2];
-        let Lr: typeof sg | undefined, Rr: typeof sg | undefined, x: number;
-        if (sg.k === 'wall') { Lr = segs[i2 - 1]; Rr = segs[i2 + 1]; x = (gb.seg[sg.id].x0 + gb.seg[sg.id].x1) / 2; }
-        else if (sg.k === 'room' && segs[i2 + 1]?.k === 'room') { Lr = sg; Rr = segs[i2 + 1]; x = gb.seg[sg.id].x1; }
-        else continue;
-        if (!Lr || !Rr || Lr.k !== 'room' || Rr.k !== 'room') continue;
-        const pL = `m.${b.id}.${Lr.id}`, pR = `m.${b.id}.${Rr.id}`, wL = segLen(b.id, Lr.id), wR = segLen(b.id, Rr.id);
-        const clamp = (d: number) => Math.max(-(wL - 100), Math.min(wR - 100, d));
-        grip(`gs${b.id}${sg.id}`, X(x), Y((gb.y0 + gb.y1) / 2), {
-          paths: [pL, pR], axis: 'x', tap: sg.k === 'wall' ? `wt.${b.id}.${sg.id}` : pL,
-          calc: (dx) => { const d = clamp(dx); return [wL + d, wR - d]; },
-          label: (v) => `${Lr!.l} ${f(Number(v[0]))}｜${Rr!.l} ${f(Number(v[1]))}`,
-        }, 16, Math.max(24, L(gb.y1 - gb.y0) - 12));
+      b.segs.forEach((sg, i2) => {
+        let Lr: typeof sg | undefined, Rr: typeof sg | undefined, x: number, faces: number[];
+        if (sg.k === 'wall') { Lr = b.segs[i2 - 1]; Rr = b.segs[i2 + 1]; x = (gb.seg[sg.id].x0 + gb.seg[sg.id].x1) / 2; faces = [gb.seg[sg.id].x0, gb.seg[sg.id].x1]; }
+        else if (sg.k === 'room' && b.segs[i2 + 1]?.k === 'room') { Lr = sg; Rr = b.segs[i2 + 1]; x = gb.seg[sg.id].x1; faces = [x]; }
+        else return;
+        if (!Lr || !Rr || Lr.k !== 'room' || Rr.k !== 'room') return;
+        bhs.push({ bi, band: b.id, faces, x, pL: `m.${b.id}.${Lr.id}`, pR: `m.${b.id}.${Rr.id}`, wL: segLen(b.id, Lr.id), wR: segLen(b.id, Rr.id), lL: Lr.l, lR: Rr.l,
+          tap: sg.k === 'wall' ? `wt.${b.id}.${sg.id}` : `m.${b.id}.${Lr.id}`, y0: gb.y0, y1: gb.y1 });
+      });
+    });
+    const shares = (a: BH, c: BH) => a.faces.some((fa) => c.faces.some((fc) => Math.abs(fa - fc) < 1));
+    // 連動：隣の帯で同じ線（仕上げ面がそろっている境目）を、帯をまたいでつなぐ
+    const groupOf = (h: BH) => {
+      const gr = [h];
+      for (const dir of [-1, 1]) {
+        let cur = h;
+        for (;;) {
+          const nx = bhs.find((o) => o.bi === cur.bi + dir && shares(o, cur));
+          if (!nx) break;
+          gr.push(nx); cur = nx;
+        }
       }
+      return gr;
+    };
+    const dt0 = S.datum;
+    for (const h of bhs) {
+      const gr = drag.link ? groupOf(h) : [h];
+      const lim = (d: number) => Math.max(...gr.map((o) => -(o.wL - 100)), Math.min(...gr.map((o) => o.wR - 100), d));
+      const snapX = [
+        ...bhs.filter((o) => !gr.includes(o)).flatMap((o) => o.faces.flatMap((fo) => h.faces.map((fh) => ({ d: fo - fh, name: `${S.bands[o.bi].name}の境目` })))),
+        ...(dt0 ? h.faces.map((fh) => ({ d: dt0.x - fh, name: '基準墨X0' })) : []),
+      ].filter((t) => Math.abs(t.d) > 0.5);
+      grip(`gs${h.band}${h.pL}`, X(h.x), Y((h.y0 + h.y1) / 2), {
+        paths: gr.flatMap((o) => [o.pL, o.pR]), axis: 'x', tap: h.tap, snapX,
+        calc: (dx) => { const d = lim(dx); return gr.flatMap((o) => [o.wL + d, o.wR - d]); },
+        label: (v) => `${h.lL} ${f(Number(v[0]))}｜${h.lR} ${f(Number(v[1]))}${gr.length > 1 ? `（${gr.length}帯つなげて）` : ''}`,
+      }, 16, Math.max(24, L(h.y1 - h.y0) - 12));
+    }
+    for (const b of S.bands) {
       // 帯の間の壁：上の帯を深くしたら下の帯を同じだけ浅く
       const nb = S.bands[S.bands.indexOf(b) + 1];
       const sp = g.sep[b.id];
@@ -409,39 +438,106 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
       const len = 'sep' in on2 ? segLen(on2.sep, on2.seg) : g.band[on2.band].y1 - g.band[on2.band].y0;
       const at0 = d.at ?? len / 2;
       const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
-      grip(`gd${di}`, X(cx), Y(cy), {
+      // 壁の境目の取っ手と重ならないよう、扉の取っ手は壁から部屋側へ少しずらす
+      grip(`gd${di}`, X(cx) + (horiz ? 0 : 16), Y(cy) + (horiz ? 16 : 0), {
         paths: [`d.${di}.at`], axis: horiz ? 'x' : 'y', tap: `d.${di}.W`,
         calc: (dx, dy) => [Math.max(d.W / 2, Math.min(len - d.W / 2, at0 + (horiz ? dx : dy)))],
         label: (v) => `${doorNo(S, di)} 芯 ${f(Number(v[0]))}（壁の${horiz ? '西' : '北'}端から）`,
-      }, horiz ? Math.max(30, L(d.W) - 16) : 16, horiz ? 16 : Math.max(30, L(d.W) - 16));
+      }, horiz ? 44 : 16, horiz ? 16 : 44);
     });
-    // 電気：壁の器具は壁に沿って、天井の器具は縦横に
-    (S.elec ?? []).forEach((el, ei) => {
-      const p = elecPos(g, el), gr = g.room[el.room];
+    // 電気：壁の器具は壁に沿って、天井の器具は縦横に。ほかの器具の芯・扉の枠＋100・部屋の中心にそろう
+    const E = S.elec ?? [];
+    const absOf = (e: BElec) => elecPos(g, e);
+    E.forEach((el, ei) => {
+      if (el.off) return;
+      const p = absOf(el), gr = g.room[el.room];
       if (!p || !gr) return;
-      const along = el.side === 'N' || el.side === 'S' ? gr.x1 - gr.x0 : gr.y1 - gr.y0;
+      const hz = el.side === 'N' || el.side === 'S';
+      const along = hz ? gr.x1 - gr.x0 : gr.y1 - gr.y0;
       const inset = 5 / sc;
       const px = el.side === 'E' ? p.x - inset : el.side === 'W' ? p.x + inset : p.x;
       const py = el.side === 'N' ? p.y + inset : el.side === 'S' ? p.y - inset : p.y;
       const ceil = el.side === 'C';
+      const others = E.filter((o, oi) => oi !== ei && !o.off).map((o) => ({ o, q: absOf(o) })).filter((x) => x.q);
+      const nm = (o: BElec) => o.n.replace(/（.*）/, '');
+      const doorEdges = S.doors.flatMap((d) => { const r = doorRect(g, d); if (!r) return []; return hz ? [{ v: r.x0 - 100, n: `${doorNo(S, S.doors.indexOf(d))}の枠＋100` }, { v: r.x1 + 100, n: `${doorNo(S, S.doors.indexOf(d))}の枠＋100` }] : [{ v: r.y0 - 100, n: `${doorNo(S, S.doors.indexOf(d))}の枠＋100` }, { v: r.y1 + 100, n: `${doorNo(S, S.doors.indexOf(d))}の枠＋100` }]; });
+      const snapX = ceil || hz ? [
+        ...others.map(({ o, q }) => ({ d: q!.x - p.x, name: nm(o) })),
+        ...(ceil ? [{ d: (gr.x0 + gr.x1) / 2 - p.x, name: '部屋の中心' }] : doorEdges.map((t) => ({ d: t.v - p.x, name: t.n }))),
+      ] : undefined;
+      const snapY = ceil || !hz ? [
+        ...others.map(({ o, q }) => ({ d: q!.y - p.y, name: nm(o) })),
+        ...(ceil ? [{ d: (gr.y0 + gr.y1) / 2 - p.y, name: '部屋の中心' }] : doorEdges.map((t) => ({ d: t.v - p.y, name: t.n }))),
+      ] : undefined;
       grip(`ge${ei}`, X(px), Y(py), {
-        paths: ceil ? [`e.${ei}.at`, `e.${ei}.at2`] : [`e.${ei}.at`], axis: ceil ? 'xy' : el.side === 'N' || el.side === 'S' ? 'x' : 'y', tap: el.h != null ? `e.${ei}.h` : `e.${ei}.at`,
+        paths: ceil ? [`e.${ei}.at`, `e.${ei}.at2`] : [`e.${ei}.at`], axis: ceil ? 'xy' : hz ? 'x' : 'y', snapX, snapY,
+        onTap: () => setSel(ei),
         calc: (dx, dy) => ceil
           ? [Math.max(0, Math.min(gr.x1 - gr.x0, el.at + dx)), Math.max(0, Math.min(gr.y1 - gr.y0, (el.at2 ?? 0) + dy))]
-          : [Math.max(0, Math.min(along, el.at + (el.side === 'N' || el.side === 'S' ? dx : dy)))],
-        label: (v) => ceil ? `${el.n.replace(/（.*）/, '')} 西から${f(Number(v[0]))}・北から${f(Number(v[1]))}` : `${el.n.replace(/（.*）/, '')} 壁の端から${f(Number(v[0]))}`,
+          : [Math.max(0, Math.min(along, el.at + (hz ? dx : dy)))],
+        label: (v) => ceil ? `${nm(el)} 西から${f(Number(v[0]))}・北から${f(Number(v[1]))}` : `${nm(el)} 壁の端から${f(Number(v[0]))}`,
       }, 20, 20, true);
     });
   }
 
+  // ── 編集モード：パレットから置く（置く所をタップ）、選んだ器具の複製・削除
+  const PALETTE: { k: ElecKind; n: string; h?: number; cnt?: number; lt?: BElec['lt']; sub?: string; ceil?: boolean }[] = [
+    { k: 'outlet', n: 'コンセント', h: 250, cnt: 2 }, { k: 'outletE', n: 'コンセント（アース付）', h: 250, cnt: 2 }, { k: 'outletAC', n: 'エアコン用コンセント', h: 2250 },
+    { k: 'switch', n: 'スイッチ', h: 1200 }, { k: 'light', n: '照明（DL）', lt: 'DL', ceil: true }, { k: 'light', n: '照明（引掛シーリング）', lt: 'CL', ceil: true },
+    { k: 'tv', n: 'TVユニット', h: 250 }, { k: 'lan', n: 'LAN', h: 250 }, { k: 'smoke', n: '火災警報器（煙式）', sub: 'S', ceil: true }, { k: 'fan', n: '換気扇', ceil: true },
+  ];
+  const commitNew = (el: BElec) => drag?.out.onCommit({ [`e+.${Date.now().toString(36)}`]: JSON.stringify(el) });
+  const placeAt = (ev: React.PointerEvent<SVGRectElement>) => {
+    if (placing == null) return;
+    const pal = PALETTE[placing];
+    const r = svgRef.current!.getBoundingClientRect();
+    const mx = (ev.clientX - r.left - m.l) / sc, my = (ev.clientY - r.top - m.t) / sc;
+    // 押した所を含む部屋（重なるときは小さい方）
+    const rooms = Object.entries(g.room).filter(([, q]) => mx >= q.x0 && mx <= q.x1 && my >= q.y0 && my <= q.y1).sort((a, b) => (a[1].x1 - a[1].x0) * (a[1].y1 - a[1].y0) - (b[1].x1 - b[1].x0) * (b[1].y1 - b[1].y0));
+    if (!rooms.length) return;
+    const [rid, q] = rooms[0];
+    const snapS = (v: number) => Math.round(v / (drag?.step ?? 10)) * (drag?.step ?? 10);
+    let el: BElec;
+    if (pal.ceil) el = { k: pal.k, n: pal.n, room: rid, side: 'C', at: snapS(mx - q.x0), at2: snapS(my - q.y0), lt: pal.lt, sub: pal.sub };
+    else {
+      const ds = [['N', my - q.y0], ['S', q.y1 - my], ['W', mx - q.x0], ['E', q.x1 - mx]] as const;
+      const side = [...ds].sort((a, b) => a[1] - b[1])[0][0];
+      const at2 = side === 'N' || side === 'S' ? mx - q.x0 : my - q.y0;
+      el = { k: pal.k, n: pal.n, room: rid, side, at: snapS(at2), h: pal.h, cnt: pal.cnt, sub: pal.sub };
+    }
+    setPlacing(null);
+    commitNew(el);
+  };
+  const selEl = sel != null ? S.elec?.[sel] : undefined;
+
   return (
     <div className="figwrap">
       <DragTip tip={dragger.tip} />
+      {drag ? (
+        <div className="palette" role="group" aria-label="電気を足す">
+          <span className="hint">{placing != null ? `「${PALETTE[placing].n}」を置く所をタップ` : '足す：'}</span>
+          {PALETTE.map((pl, pi) => (
+            <button key={pi} aria-pressed={placing === pi} title={pl.n} onClick={() => setPlacing(placing === pi ? null : pi)}>
+              <svg width="22" height="18" aria-hidden>{elecSymbol({ k: pl.k, lt: pl.lt, sub: pl.sub, side: pl.ceil ? 'C' : 'S' }, 11, 9, LAYER.denki.color, k, 5)}</svg>
+              <span>{pl.n.replace(/（.*）/, '').replace('コンセント', 'ｺﾝｾﾝﾄ')}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {drag && selEl ? (
+        <div className="selpop">
+          <b>{selEl.n}</b>
+          <button className="mini" onClick={() => { const i2 = sel!; setSel(null); onEdit(selEl.h != null ? `e.${i2}.h` : `e.${i2}.at`); }}>数字で直す</button>
+          <button className="mini" onClick={() => { const c = { ...selEl, off: undefined, id: undefined, sw: selEl.sw, n: selEl.n }; if (c.side === 'C') c.at2 = (c.at2 ?? 0) + 300; else c.at = c.at + 150; setSel(null); commitNew(c); }}>複製（横に150）</button>
+          <button className="mini danger" onClick={() => { if (confirm(`「${selEl.n}」を消します（元に戻すで戻せます）`)) { drag.out.onCommit({ [`e-.${sel}`]: 1 }); } setSel(null); }}>削除</button>
+          <button className="mini" aria-label="閉じる" onClick={() => setSel(null)}>×</button>
+        </div>
+      ) : null}
       <div className="zoom" role="group" aria-label="拡大">
         {[1, 1.6, 2.4].map((z) => <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z === 1 ? '全体' : `×${z}`}</button>)}
       </div>
       <div ref={box} className="fig scroll">
-        <svg width={Wz} height={Hh} viewBox={`0 0 ${Wz} ${Hh}`} role="img" aria-label="施工図補助 平面図">
+        <svg ref={svgRef} width={Wz} height={Hh} viewBox={`0 0 ${Wz} ${Hh}`} role="img" aria-label="施工図補助 平面図">
           <defs>
             <pattern id="hatchWall" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="4" stroke={LAYER.kabe.color} strokeWidth="0.35" />
@@ -454,7 +550,8 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
           <rect x={0} y={0} width={Wz} height={Hh} fill="#fff" />
           {out}
           {top}
-          {handles.length ? <g className="grips">{handles}</g> : null}
+          {handles.length && placing == null ? <g className="grips">{handles}</g> : null}
+          {placing != null ? <rect x={0} y={0} width={Wz} height={Hh} fill="rgba(224,138,0,0.06)" style={{ cursor: 'crosshair', touchAction: 'none' }} onPointerUp={placeAt} /> : null}
         </svg>
       </div>
     </div>

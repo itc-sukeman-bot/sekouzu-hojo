@@ -48,6 +48,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [step, setStep] = useState(10);
+  const [link, setLink] = useState(true);
   const [preview, setPreview] = useState<Record<string, Val> | null>(null);
   const [err, setErr] = useState('');
   const [visible, setVisible] = useState<Set<LayerId>>(() => new Set(LAYERS.map((l) => l.id)));
@@ -150,7 +151,18 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     }
   };
   const dragOut: DragOut = { onPreview: setPreview, onCommit: (o) => void putMany(o), onTap: setEdit };
-  const drag = editMode && !readOnly ? { step, out: dragOut } : undefined;
+  const drag = editMode && !readOnly ? { step, out: dragOut, link } : undefined;
+  /** 高さの一括そろえ（スイッチ・リモコン／低い位置のコンセント） */
+  const alignH = (which: 'switch' | 'outlet') => {
+    const E = st.v2?.S.elec ?? [];
+    const pick = E.map((e, i) => ({ e, i })).filter(({ e }) => !e.off && e.h != null && (which === 'switch' ? e.k === 'switch' || e.k === 'ctrl' : (e.k.startsWith('outlet') || e.k === 'tv' || e.k === 'lan') && e.h <= 400));
+    if (!pick.length) return;
+    const def = which === 'switch' ? 1200 : 250;
+    const a = prompt(`${which === 'switch' ? 'スイッチ・リモコン' : '床近くのコンセント・TV・LAN'} ${pick.length}か所の高さ（FLから中心まで）`, String(def));
+    const v = Number(a);
+    if (!a || !(v > 0)) return;
+    void putMany(Object.fromEntries(pick.map(({ i }) => [`e.${i}.h`, v])));
+  };
 
   const put = async (path: string, value: number | string | null) => {
     const m = { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value };
@@ -231,7 +243,10 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
               <span className="seg" role="group" aria-label="吸着の刻み">
                 {[1, 10, 50].map((n) => <button key={n} aria-pressed={step === n} onClick={() => setStep(n)}>{n}mm</button>)}
               </span>
-              <span className="hint">橙の枠をつまんで動かす・離すと保存（元に戻すで戻せる）。ちょんと押すと数字で入れる</span>
+              <button className="mini" aria-pressed={link} onClick={() => setLink((v) => !v)} title="帯をまたいで同じ線の境目をいっしょに動かす">{link ? '🔗 線をつなげて動かす' : '線は帯ごと'}</button>
+              <button className="mini" onClick={() => alignH('switch')}>スイッチ高さ一括</button>
+              <button className="mini" onClick={() => alignH('outlet')}>コンセント高さ一括</button>
+              <span className="hint">橙の枠をつまんで動かす（近くの器具・線に吸い付く）・離すと保存（元に戻すで戻せる）。電気をちょんと押すと複製・削除</span>
             </>
           ) : <span className="hint">線や器具を図の上で動かして直せます</span>}
         </div>

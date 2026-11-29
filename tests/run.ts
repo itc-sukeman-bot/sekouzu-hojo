@@ -119,3 +119,13 @@ eq('エアコンを下がり天井の下へ動かすとNG', wb({ [`e.${ac}.at`]:
 eq('電気は全部仮', wb({}).filter((a) => a.t.includes('スイッチ') && a.t.endsWith('の高さ')).every((a) => a.prov), true);
 console.log(`${pass} passed, ${fail} failed (with elec)`);
 if (fail) process.exit(1);
+
+// 12. 図の上で足す・消す
+const lanI = WIN339.elec!.findIndex((e) => e.k === 'lan');
+eq('LANを消すとNG', wb({ [`e-.${lanI}`]: 1 }).find((a) => a.t.endsWith('LAN（情報コンセント）'))?.lv, 'ng');
+eq('消してから足し直すとOK', wb({ [`e-.${lanI}`]: 1, 'e+.a1': JSON.stringify({ k: 'lan', n: 'LAN', room: 'room', side: 'N', at: 600, h: 250 }) }).find((a) => a.t.endsWith('LAN（情報コンセント）'))?.lv, 'ok');
+const added = applyB(WIN339, { 'e+.b': JSON.stringify({ k: 'switch', n: 'X', room: 'room', side: 'E', at: 10, h: 1200 }), 'e+.a': JSON.stringify({ k: 'switch', n: 'Y', room: 'room', side: 'E', at: 10, h: 1200 }) });
+eq('足した器具は時刻順に後ろへ', added.elec!.slice(-2).map((e) => e.n), ['Y', 'X']);
+eq('足した器具も位置を直せる', applyB(WIN339, { 'e+.a': JSON.stringify({ k: 'switch', n: 'Y', room: 'room', side: 'E', at: 10, h: 1200 }), [`e.${WIN339.elec!.length}.h`]: 1100 }).elec!.at(-1)!.h, 1100);
+console.log(`${pass} passed, ${fail} failed (with add)`);
+if (fail) process.exit(1);

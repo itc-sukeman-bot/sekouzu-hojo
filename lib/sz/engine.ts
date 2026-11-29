@@ -38,7 +38,7 @@ export function engineFor(base: AnyModel): Engine {
       current: (st, p) => planValueB(st.v2!.S, p),
       rows: (st) => listRowsB(st.v2!.S),
       choices: (st, p) => choicesB(p, st.v2!.S),
-      show: (st, p, v) => showV(v) + (v != null && st.v2!.S.tmp?.includes(p) ? ' ※仮' : ''),
+      show: (st, p, v) => p.startsWith('e+.') ? (() => { try { return `＋${(JSON.parse(String(v)) as { n: string }).n}`; } catch { return '＋'; } })() : p.startsWith('e-.') ? '削除' : showV(v) + (v != null && st.v2!.S.tmp?.includes(p) ? ' ※仮' : ''),
     };
   }
   return {

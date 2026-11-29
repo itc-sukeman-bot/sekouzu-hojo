@@ -87,7 +87,7 @@ export function FinishTable({ S }: { S: BandsModel }) {
 
 /** 電気の器具表と回路表 */
 export function ElecTable({ S }: { S: BandsModel }) {
-  const E = S.elec ?? [];
+  const E = (S.elec ?? []).filter((e) => !e.off);
   if (!E.length) return null;
   const roomN = (id: string) => S.rooms.find((r) => r.id === id)?.n.replace(/（.*）/, '') ?? id;
   const wall = (s: string) => ({ N: '北の壁', S: '南の壁', E: '東の壁', W: '西の壁', C: '天井' } as Record<string, string>)[s];

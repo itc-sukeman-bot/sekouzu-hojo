@@ -68,6 +68,7 @@ export interface BElec {
   lt?: 'DL' | 'CL' | 'LED';    // 照明：ダウンライト・引掛シーリング・LED埋込
   sub?: string;                // 添え字（リモコンの「給」「浴乾」、火災警報器の S 煙式／H 熱式）
   id?: string; sw?: string;    // 照明 → どのスイッチ（id）で点けるか（配線を描く）
+  off?: boolean;               // 図の上で消した（番号をずらさないため、配列からは抜かない）
 }
 export interface BCircuit { id: string; n: string; ded?: boolean; v?: 100 | 200; amp?: number }
 export const ELEC_NAME: Record<ElecKind, string> = {
@@ -113,7 +114,13 @@ const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 
 export function applyB(base: BandsModel, ov: Overrides): BandsModel {
   const S = clone(base);
+  // 図の上で足した器具（e+.<時刻> に器具そのものを JSON で持つ）を先に足す。足した順＝時刻順で番号を決める
+  for (const key of Object.keys(ov).filter((x) => x.startsWith('e+.')).sort()) {
+    try { const el = JSON.parse(String(ov[key])) as BElec; (S.elec ??= []).push(el); } catch { /* 壊れた行は無視 */ }
+  }
   for (const [path, v] of Object.entries(ov)) {
+    if (path.startsWith('e+.')) continue;
+    if (path.startsWith('e-.')) { const el = S.elec?.[+path.split('.')[1]]; if (el && v != null && String(v) !== '0') el.off = true; continue; }
     const p = path.split('.');
     const band = S.bands.find((b) => b.id === p[1]);
     switch (p[0]) {
@@ -131,7 +138,7 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
   }
   // 仮置き：図面データの tmp と、入れていない仕上げ代。実測が入った所は外す
   const fins = [...frameLines(S).flatMap((l) => [`k.${l}.finA`, `k.${l}.finB`]),
-    ...(S.elecTmp ? (S.elec ?? []).flatMap((e, i) => [`e.${i}.at`, ...(e.h != null ? [`e.${i}.h`] : []), ...(e.c ? [`e.${i}.c`] : [])]) : [])];
+    ...(S.elecTmp ? (S.elec ?? []).flatMap((e, i) => e.off ? [] : [`e.${i}.at`, ...(e.h != null ? [`e.${i}.h`] : []), ...(e.c ? [`e.${i}.c`] : [])]) : [])];
   S.tmp = [...new Set([...(S.tmp ?? []), ...fins])].filter((x) => !(x in ov));
   return S;
 }
@@ -178,6 +185,9 @@ export function pathLabelB(base: BandsModel, path: string): string {
     case 'fx': return `${base.fix[+p[1]]?.n ?? '器具'} ${F[p[2]] ?? p[2]}`;
     case 'u': return `${base.units[+p[1]]?.n ?? 'ユニット'} ${U[p[2]] ?? p[2]}`;
     case 'e': { const e = base.elec?.[+p[1]]; const K: Record<string, string> = { at: '位置（壁の西・北の端から）', at2: '位置（北の端から）', h: '高さ FL+', c: '回路' }; return `${e?.n ?? '電気'} ${K[p[2]] ?? p[2]}`; }
+    case 'e+': case 'e-': {
+      return path.startsWith('e+') ? '電気を足した' : `電気を消した：${base.elec?.[+p[1]]?.n ?? ''}`;
+    }
     case 'k': {
       const end = p[1] === 'y' ? { finA: '北', finB: '南' } : { finA: '西', finB: '東' };
       const K: Record<string, string> = { core: '図面の芯々', kutai: '解体後の躯体内法（躯体面〜躯体面）', finA: `仕上げ代 ${end.finA}（躯体面→仕上げ面）`, finB: `仕上げ代 ${end.finB}（躯体面→仕上げ面）` };
@@ -429,10 +439,11 @@ export function doorRect(g: Geo, d: BDoor): { x0: number; x1: number; y0: number
 
 function elecChecks(S: BandsModel, g: Geo, add: (lv: Level, t: string, val: string, fix: string, zone: string, deps?: string[]) => void) {
   const E = S.elec ?? [];
-  if (!E.length) return;
+  if (!E.some((e) => !e.off)) return;
   const f = fmt;
   const roomN = (id: string) => S.rooms.find((r) => r.id === id)?.n ?? id;
   E.forEach((e, i) => {
+    if (e.off) return;
     const deps = [`e.${i}.at`, `e.${i}.h`];
     // 建具の開口と重なる（壁の器具で、扉の高さより下）
     if (e.side !== 'C') {
@@ -467,23 +478,24 @@ function elecChecks(S: BandsModel, g: Geo, add: (lv: Level, t: string, val: stri
   // 専用回路
   const C = S.circuits ?? [];
   for (const e of E) {
+    if (e.off) continue;
     // 専用回路を見るのは、器具をつなぐコンセントと UB 付属の浴室乾燥機（エアコン本体・スイッチ・リモコンは同じ回路でよい）
     const target = (e.k.startsWith('outlet') && DEDICATED.some((w) => e.n.startsWith(w) || e.n.includes(`${w} `) || e.n.includes(`${w}専用`))) || (e.k === 'fan' && e.n.includes('浴室乾燥'));
     if (!target) continue;
     const c = C.find((x) => x.id === e.c);
-    const others = E.filter((x) => x !== e && x.c === e.c && !['switch', 'ctrl', 'ac'].includes(x.k));
+    const others = E.filter((x) => !x.off && x !== e && x.c === e.c && !['switch', 'ctrl', 'ac'].includes(x.k));
     const ok = !!c?.ded && !others.length;
     add(ok ? 'ok' : 'ng', `${e.n} の専用回路`, c ? `回路${c.id} ${c.n}${others.length ? `（ほかに${others.map((x) => x.n).join('・')}）` : ''}` : '回路が未設定', ok ? '' : '分電盤に単独の回路を取る（電気屋と確認）', e.room, [`e.${E.indexOf(e)}.c`]);
   }
   // 居室に要るもの：テレビ・LAN・火災警報器（すけまん指定：TV・LANは必須）
-  for (const r of S.rooms.filter((x) => !x.wet && !x.corridor && S.elec!.some((e) => e.room === x.id) && /洋室|居室|寝室|LD|リビング/.test(x.n))) {
+  for (const r of S.rooms.filter((x) => !x.wet && !x.corridor && S.elec!.some((e) => !e.off && e.room === x.id) && /洋室|居室|寝室|LD|リビング/.test(x.n))) {
     for (const [k, why] of [['tv', 'テレビ端子は必須'], ['lan', 'LANは必須'], ['smoke', '寝室は住宅用火災警報器が必要（消防法）']] as const) {
-      const has = E.some((e) => e.room === r.id && e.k === k);
+      const has = E.some((e) => !e.off && e.room === r.id && e.k === k);
       add(has ? 'ok' : 'ng', `${r.n}の${ELEC_NAME[k]}`, has ? 'あり' : 'なし', has ? '' : why, r.id);
     }
   }
   // 分電盤の回路数
-  const panel = E.find((e) => e.k === 'panel');
+  const panel = E.find((e) => !e.off && e.k === 'panel');
   if (panel && C.length) add('wa', '分電盤の回路数', `${C.length}回路（専用${C.filter((c) => c.ded).length}）＋予備2で ${C.length + 2}回路以上の盤`, '既存の主幹容量（契約A）と盤の回路数を現調で確認', panel.room);
 }
 
@@ -637,7 +649,7 @@ export function listRowsB(S: BandsModel): { group: string; paths: string[] }[] {
     { group: '建具', paths: S.doors.flatMap((d, i) => (d.unit ? ['W'] : ['W', 'H', 'eff', 'wallMin', 'wallMax']).map((k) => `d.${i}.${k}`)) },
     { group: '器具', paths: S.fix.flatMap((_, i) => ['W', 'D'].map((k) => `fx.${i}.${k}`)) },
     { group: 'ユニット', paths: S.units.flatMap((_, i) => ['needX', 'needY', 'outX', 'outY', 'floorSL'].map((k) => `u.${i}.${k}`)) },
-    ...(S.elec?.length ? [{ group: '電気（位置・高さ）', paths: S.elec.flatMap((e, i) => [`e.${i}.at`, ...(e.side === 'C' ? [`e.${i}.at2`] : []), ...(e.h != null ? [`e.${i}.h`] : [])]) }] : []),
+    ...(S.elec?.length ? [{ group: '電気（位置・高さ）', paths: S.elec.flatMap((e, i) => e.off ? [] : [`e.${i}.at`, ...(e.side === 'C' ? [`e.${i}.at2`] : []), ...(e.h != null ? [`e.${i}.h`] : [])]) }] : []),
     { group: '内寸計画（躯体と仕上げ代）', paths: frameLines(S).flatMap((l) => ['core', 'kutai', 'finA', 'finB'].map((k) => `k.${l}.${k}`)) },
   ];
 }

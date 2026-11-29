@@ -17,6 +17,11 @@ export interface DragSpec {
   label: (v: Val[]) => string;
   axis?: 'x' | 'y' | 'xy' | 'auto';
   tap?: string;
+  /** ちょんと押したとき（tap より優先） */
+  onTap?: () => void;
+  /** そろえ先：この量だけずらすと何かにそろう（近づくと吸い付く） */
+  snapX?: { d: number; name: string }[];
+  snapY?: { d: number; name: string }[];
 }
 export interface DragOut { onPreview: (ov: Record<string, Val> | null) => void; onCommit: (ov: Record<string, Val>) => void; onTap: (path: string) => void }
 
@@ -40,11 +45,16 @@ export function useDrag(scale: number | (() => number), step: number, out: DragO
     if (c.axis === 'y') dxp = 0;
     const sc = typeof scale === 'function' ? scale() : scale;
     const snap = (v: number) => Math.round(v / step) * step;
-    const dx = snap(dxp / sc), dy = snap((yUp ? -dyp : dyp) / sc);
+    const rx = dxp / sc, ry = (yUp ? -dyp : dyp) / sc;
+    const tol = 10 / sc;   // 指で10px以内に来たらそろえ先に吸い付く
+    const near = (r: number, list?: { d: number; name: string }[]) => (list ?? []).filter((t) => Math.abs(t.d - r) < tol).sort((a, b) => Math.abs(a.d - r) - Math.abs(b.d - r))[0];
+    const sx = c.axis !== 'y' ? near(rx, c.spec.snapX) : undefined, sy = c.axis !== 'x' ? near(ry, c.spec.snapY) : undefined;
+    const dx = sx ? sx.d : snap(rx), dy = sy ? sy.d : snap(ry);
     const vals = c.spec.calc(dx, dy);
     c.last = vals;
     outRef.current.onPreview(Object.fromEntries(c.spec.paths.map((p, i) => [p, vals[i]])));
-    setTip({ x: ev.clientX, y: ev.clientY, t: c.spec.label(vals) });
+    const al = [sx?.name, sy?.name].filter(Boolean).join('・');
+    setTip({ x: ev.clientX, y: ev.clientY, t: c.spec.label(vals) + (al ? `　⇔ ${al}にそろえ` : '') });
     ev.preventDefault();
   }, [scale, step, yUp]);
 
@@ -58,7 +68,8 @@ export function useDrag(scale: number | (() => number), step: number, out: DragO
     if (!c) return;
     if (!c.moved || !c.last) {
       outRef.current.onPreview(null);
-      if (c.spec.tap) outRef.current.onTap(c.spec.tap);
+      if (c.spec.onTap) c.spec.onTap();
+      else if (c.spec.tap) outRef.current.onTap(c.spec.tap);
       return;
     }
     outRef.current.onCommit(Object.fromEntries(c.spec.paths.map((p, i) => [p, c.last![i]])));

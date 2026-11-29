@@ -181,3 +181,10 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .grips .grip rect,.grips .grip circle{fill:rgba(224,138,0,.12);stroke:#e08a00;stroke-width:1;stroke-dasharray:3 2}
 .grips .grip:hover rect,.grips .grip:hover circle{fill:rgba(224,138,0,.28)}
 .dragtip{position:fixed;transform:translateX(-50%);background:#222;color:#fff;font-size:12px;padding:4px 8px;border-radius:5px;pointer-events:none;z-index:50;white-space:nowrap;font-variant-numeric:tabular-nums}
+.figwrap{position:relative}
+.palette{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0;font-size:11px}
+.palette button{display:inline-flex;align-items:center;gap:2px;min-height:40px;padding:0 6px;border:1px solid #ddd;border-radius:6px;background:#fff;font-size:11px}
+.palette button[aria-pressed="true"]{border-color:#e08a00;background:#fff4e5}
+.selpop{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fff;border:1px solid #e08a00;border-radius:6px;padding:4px 8px;margin:4px 0;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.selpop .mini{min-height:40px}
+.selpop .danger{color:#e03131;border-color:#e03131}
