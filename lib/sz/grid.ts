@@ -165,7 +165,7 @@ export const frameName = (S: BandsModel, id: string) => (id === 'y' ? '南北（
 export function pathLabelB(base: BandsModel, path: string): string {
   const p = path.split('.');
   const band = base.bands.find((b) => b.id === p[1]);
-  const D: Record<string, string> = { W: '枠外W', H: '枠外H', eff: '有効開口', wallMin: '対象壁厚 最小', wallMax: '対象壁厚 最大', type: '種類' };
+  const D: Record<string, string> = { W: '枠外W', H: '枠外H', eff: '有効開口', at: '位置（壁の西・北の端から扉の芯）', wallMin: '対象壁厚 最小', wallMax: '対象壁厚 最大', type: '種類' };
   const F: Record<string, string> = { W: '幅', D: '奥行き' };
   const U: Record<string, string> = { needX: '据付 必要（東西）', needY: '据付 必要（南北）', floorSL: '床の高さ SL+', outX: '外寸（東西）', outY: '外寸（南北）' };
   switch (p[0]) {

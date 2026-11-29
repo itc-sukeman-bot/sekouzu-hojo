@@ -171,3 +171,13 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .eleg b{width:100%;font-size:11px}
 .eleg span{display:inline-flex;align-items:center;gap:2px}
 .eleg i{font-style:normal;color:#b0309b;font-size:10px;margin-right:2px}
+/* 編集モード */
+.editbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0;font-size:12px}
+.editbar.on{background:#fff4e5;border-radius:6px;padding:3px 6px}
+.editbar .mini[aria-pressed="true"]{background:#e08a00;color:#fff;border-color:#e08a00}
+.editbar .seg{display:inline-flex;border:1px solid #ddd;border-radius:6px;overflow:hidden}
+.editbar .seg button{border:0;background:#fff;padding:0 10px;font-size:12px}
+.editbar .seg button[aria-pressed="true"]{background:#e08a00;color:#fff}
+.grips .grip rect,.grips .grip circle{fill:rgba(224,138,0,.12);stroke:#e08a00;stroke-width:1;stroke-dasharray:3 2}
+.grips .grip:hover rect,.grips .grip:hover circle{fill:rgba(224,138,0,.28)}
+.dragtip{position:fixed;transform:translateX(-50%);background:#222;color:#fff;font-size:12px;padding:4px 8px;border-radius:5px;pointer-events:none;z-index:50;white-space:nowrap;font-variant-numeric:tabular-nums}

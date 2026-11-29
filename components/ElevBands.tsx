@@ -4,15 +4,18 @@
  * 右の高さ・下の幅をタップすると onEdit(path)。'F' は床断面。
  */
 import { floorThick } from '../lib/sz/model';
-import { elecPos, elevSpan, geoB, hv, refPath, type BandsModel } from '../lib/sz/grid';
+import { doorNo, elecPos, elevSpan, geoB, hv, refPath, type BandsModel } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
+import { useRef, useState } from 'react';
+import { DragTip, useDrag, type DragOut, type DragSpec } from './useDrag';
 
 interface Props {
   elevKey: string; S: BandsModel; A: Check[];
   changed: Set<string>; visible: Set<LayerId>;
   onEdit: (path: string) => void;
+  drag?: { step: number; out: DragOut };
 }
 
 const st = (l: LayerId, color?: string, dash?: string) => ({
@@ -26,8 +29,12 @@ export default function ElevBands(props: Props) {
   return props.elevKey === 'F' ? <FloorCut {...props} /> : <Wall {...props} />;
 }
 
-function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
-  const [box, Wpx] = useWidth();
+function Wall({ elevKey, S, A, changed, visible, onEdit, drag }: Props) {
+  const [box, Wbox] = useWidth();
+  const [zoom, setZoom] = useState(1);
+  const Wpx = Wbox * zoom;   // 拡大すると横に長くなり、枠の中で横スクロール
+  const scRef = useRef(1);
+  const dragger = useDrag(() => scRef.current, drag?.step ?? 10, drag?.out ?? { onPreview: () => {}, onCommit: () => {}, onTap: () => {} }, true);
   const e = S.elevs.find((x) => x.key === elevKey) ?? S.elevs[0];
   if (!e) return null;
   const g = geoB(S);
@@ -38,10 +45,11 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
   const fl = Number(S.h.fl), slabFL = Number(S.h.slab) - fl;
   const ch = room && !room.noCeil ? hv(S, room.ch) : slabFL;   // 直天井・UB はスラブ下まで
   const on = (l: LayerId) => visible.has(l);
-  const fs = Wpx < 520 ? 10 : 12;
+  const fs = Wbox < 520 ? 10 : 12;
   const m = { l: 14, r: 150, t: 18, b: 40 };
   const topMM = slabFL + 60, botMM = -fl - 40;
-  const sc = Math.min((Wpx - m.l - m.r) / W, 440 / (topMM - botMM));
+  const sc = Math.min((Wpx - m.l - m.r) / W, (440 * zoom) / (topMM - botMM));
+  scRef.current = sc;
   const Hh = m.t + (topMM - botMM) * sc + m.b;
   const X = (x: number) => m.l + x * sc;
   const Y = (y: number) => m.t + (topMM - y) * sc;
@@ -80,7 +88,8 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
   for (const it of e.items) {
     if (!on(it.layer)) continue;
     const w = hv(S, it.w), y0 = hv(S, it.y0), y1 = hv(S, it.y1);
-    const x = xOf(hv(S, it.x), w);
+    const dIt = typeof it.w === 'string' && it.w.startsWith('d:') ? S.doors[+it.w.split(':')[1]] : undefined;
+    const x = xOf(dIt?.at != null ? dIt.at - dIt.W / 2 : hv(S, it.x), w);   // 平面で扉を動かしたら展開図も追う
     const bad = !!it.label && ngT.some((t) => t.includes(it.label!.split(' ')[0]));
     const over = x + w > W + 0.5 || x < -0.5;   // 壁からはみ出す
     const c = bad || over ? MARK.ng : undefined;
@@ -214,12 +223,66 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     const inRoom = f.room === e.room || (f.band && f.seg && (g.band[f.band]?.seg[f.seg]?.s.room ?? f.seg) === e.room);
     if (inRoom && f.spec && gr) specs.push({ n: f.n, items: f.spec });
   }
+  // ── 編集モード：高さの線・器具の上端・電気・扉をつまんで動かす（上へ動かすと高く）
+  const grips: React.ReactNode[] = [];
+  if (drag) {
+    const f = fmt;
+    const dir = flip ? -1 : 1;   // 図の右へ動かしたとき、平面の座標が増えるか減るか
+    const grip = (key: string, x: number, y: number, spec: DragSpec, w: number, h: number) => grips.push(
+      <g key={key} className="grip" onPointerDown={(ev) => dragger.start(ev, spec)} style={{ cursor: spec.axis === 'y' ? 'ns-resize' : spec.axis === 'x' ? 'ew-resize' : 'move', touchAction: 'none' }}>
+        <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={3} />
+      </g>,
+    );
+    // 高さの線（CH・スラブ・SL）：右の文字の所をつまむ
+    for (const lv of levels) {
+      if (!lv.path || !lv.path.startsWith('h.')) continue;
+      const base = Number(S.h[lv.path.slice(2)]);
+      const sign = lv.path === 'h.fl' ? -1 : 1;   // SL の線を上げる＝FL−SL が減る
+      grip(`gl${lv.path}`, X(W) + 60, Y(lv.y), { paths: [lv.path], axis: 'y', tap: lv.path,
+        calc: (_dx, dy) => [base + sign * dy], label: (v) => `${lv.label.replace(/[\d,]+/, '')} → ${f(Number(v[0]))}` }, 100, 16);
+    }
+    // 器具の上端（カウンター・冷蔵庫・クローゼットの高さなど、高さを h で持つもの）
+    e.items.forEach((it, ii) => {
+      const p = typeof it.y1 === 'string' ? refPath(it.y1) : null;
+      if (!p || !p.startsWith('h.')) return;
+      const base = Number(S.h[p.slice(2)]);
+      const w = hv(S, it.w), x = xOf(hv(S, it.x), w);
+      grip(`gi${ii}`, X(x + w / 2), Y(hv(S, it.y1)), { paths: [p], axis: 'y', tap: p,
+        calc: (_dx, dy) => [base + dy], label: (v) => `${it.label ?? ''} 上端 FL${f(Number(v[0]))}` }, Math.max(24, w * sc * 0.5), 14);
+      // 扉：横に動かす
+      const dI = typeof it.w === 'string' && it.w.startsWith('d:') ? +it.w.split(':')[1] : -1;
+      if (dI >= 0) {
+        const d = S.doors[dI];
+        const at0 = d.at ?? (hv(S, it.x) + d.W / 2);
+        grip(`gd${dI}`, X(xOf(at0 - d.W / 2, d.W) + d.W / 2), Y(d.H / 2), { paths: [`d.${dI}.at`], axis: 'x', tap: `d.${dI}.W`,
+          calc: (dx) => [Math.max(d.W / 2, Math.min(W - d.W / 2, at0 + dir * dx))], label: (v) => `${doorNo(S, dI)} 芯 ${f(Number(v[0]))}` }, Math.max(30, d.W * sc * 0.6), 18);
+      }
+    });
+    // 電気：上下で高さ、左右で壁に沿った位置
+    for (const { el, ei } of elecHere) {
+      const p = elecPos(g, el);
+      if (!p) continue;
+      const pos = (span.axis === 'x' ? p.x : p.y) - span.o;
+      const gr = g.room[el.room];
+      const along = el.side === 'N' || el.side === 'S' ? gr.x1 - gr.x0 : gr.y1 - gr.y0;
+      const yC = el.k === 'ac' ? el.h! + 150 : el.h!;
+      grip(`ge${ei}`, X(flip ? W - pos : pos), Y(yC), { paths: [`e.${ei}.h`, `e.${ei}.at`], axis: 'auto', tap: `e.${ei}.h`,
+        calc: (dx, dy) => [Math.max(0, el.h! + dy), Math.max(0, Math.min(along, el.at + dir * dx))],
+        label: (v) => `${el.n.replace(/（.*）/, '')} H=${f(Number(v[0]))}・端から${f(Number(v[1]))}` }, 22, 22);
+    }
+  }
+
   return (
     <>
-      <div ref={box} className="fig">
+      <DragTip tip={dragger.tip} />
+      <div className="zoom" role="group" aria-label="拡大">
+        {[1, 2, 3].map((z) => <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z === 1 ? '全体' : `×${z}`}</button>)}
+      </div>
+      <div ref={box} className="fig scroll">
         <svg width={Wpx} height={H2} viewBox={`0 0 ${Wpx} ${H2}`} role="img" aria-label={`展開図 ${e.name}`}>
           <rect x={0} y={0} width={Wpx} height={H2} fill="#fff" />
           {out}
+          {grips.length ? <g className="grips">{grips}</g> : null}
         </svg>
       </div>
       {specs.length && on('chuki') ? (

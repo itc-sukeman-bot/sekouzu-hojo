@@ -8,16 +8,19 @@
  * 区間の数字・帯の奥行き（左）・壁・建具・器具・注記をタップすると onEdit(path)。
  */
 import { useState } from 'react';
-import { DEDICATED, doorNo, elecPos, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
+import { DEDICATED, doorNo, doorRect, elecPos, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
+import { DragTip, useDrag, type DragOut, type DragSpec } from './useDrag';
 import { elecSuffix, elecSymbol } from './ElecSymbol';
 
 interface Props {
   S: BandsModel; A: Check[];
   changed: Set<string>; visible: Set<LayerId>;
   onEdit: (path: string) => void; onElev: (key: string) => void;
+  /** 編集モード：つまんで動かす（step＝吸着の刻み mm） */
+  drag?: { step: number; out: DragOut };
 }
 
 const DED = (n: string) => DEDICATED.some((w) => n.includes(w));
@@ -27,13 +30,14 @@ const JAMB = 24;   // 縦枠の見付
 type TxtOpt = { size?: number; anchor?: 'start' | 'middle' | 'end'; rot?: boolean; path?: string; bold?: boolean; layer?: LayerId };
 type Txt = (x: number, y: number, s: string, color: string, o?: TxtOpt) => void;
 
-export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Props) {
+export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag }: Props) {
   const [box, W] = useWidth();
   const [zoom, setZoom] = useState(1);
   const g = geoB(S);
   const Wz = W * zoom;
   const m = { l: 66, r: 46, t: 40, b: 16 };
   const sc = (Wz - m.l - m.r) / g.W;
+  const dragger = useDrag(sc, drag?.step ?? 10, drag?.out ?? { onPreview: () => {}, onCommit: () => {}, onTap: () => {} });
   const Hh = m.t + g.Hy * sc + m.b;
   const X = (x: number) => m.l + x * sc;
   const Y = (y: number) => m.t + y * sc;
@@ -352,8 +356,87 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
     }
   }
 
+  // ── 編集モード：つまんで動かす取っ手（橙の点線）。線はその向きにだけ、器具は壁に沿って動く
+  const handles: React.ReactNode[] = [];
+  if (drag) {
+    const f = fmt;
+    const grip = (key: string, x: number, y: number, spec: DragSpec, w: number, h: number, round = false) => {
+      handles.push(
+        <g key={key} className="grip" onPointerDown={(ev) => dragger.start(ev, spec)} style={{ cursor: spec.axis === 'x' ? 'ew-resize' : spec.axis === 'y' ? 'ns-resize' : 'move', touchAction: 'none' }}>
+          {round ? <circle cx={x} cy={y} r={Math.max(w, h) / 2} /> : <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={3} />}
+        </g>,
+      );
+    };
+    const segLen = (b: string, sg: string) => { const x = g.band[b]?.seg[sg]; return x ? x.x1 - x.x0 : 0; };
+    // 区間の境目・壁：左の部屋を広げたら右の部屋を同じだけ縮める（帯の幅は変えない）
+    for (const b of S.bands) {
+      const gb = g.band[b.id];
+      const segs = b.segs;
+      for (let i2 = 0; i2 < segs.length; i2++) {
+        const sg = segs[i2];
+        let Lr: typeof sg | undefined, Rr: typeof sg | undefined, x: number;
+        if (sg.k === 'wall') { Lr = segs[i2 - 1]; Rr = segs[i2 + 1]; x = (gb.seg[sg.id].x0 + gb.seg[sg.id].x1) / 2; }
+        else if (sg.k === 'room' && segs[i2 + 1]?.k === 'room') { Lr = sg; Rr = segs[i2 + 1]; x = gb.seg[sg.id].x1; }
+        else continue;
+        if (!Lr || !Rr || Lr.k !== 'room' || Rr.k !== 'room') continue;
+        const pL = `m.${b.id}.${Lr.id}`, pR = `m.${b.id}.${Rr.id}`, wL = segLen(b.id, Lr.id), wR = segLen(b.id, Rr.id);
+        const clamp = (d: number) => Math.max(-(wL - 100), Math.min(wR - 100, d));
+        grip(`gs${b.id}${sg.id}`, X(x), Y((gb.y0 + gb.y1) / 2), {
+          paths: [pL, pR], axis: 'x', tap: sg.k === 'wall' ? `wt.${b.id}.${sg.id}` : pL,
+          calc: (dx) => { const d = clamp(dx); return [wL + d, wR - d]; },
+          label: (v) => `${Lr!.l} ${f(Number(v[0]))}｜${Rr!.l} ${f(Number(v[1]))}`,
+        }, 16, Math.max(24, L(gb.y1 - gb.y0) - 12));
+      }
+      // 帯の間の壁：上の帯を深くしたら下の帯を同じだけ浅く
+      const nb = S.bands[S.bands.indexOf(b) + 1];
+      const sp = g.sep[b.id];
+      if (nb && sp) {
+        const dU = b.d, dD = nb.d;
+        const clamp = (d: number) => Math.max(-(dU - 100), Math.min(dD - 100, d));
+        grip(`gb${b.id}`, X(g.W / 2), Y((sp.y0 + sp.y1) / 2), {
+          paths: [`mh.${b.id}`, `mh.${nb.id}`], axis: 'y', tap: `ws.${b.id}`,
+          calc: (_dx, dy) => { const d = clamp(dy); return [dU + d, dD - d]; },
+          label: (v) => `${b.name} ${f(Number(v[0]))}｜${nb.name} ${f(Number(v[1]))}`,
+        }, Math.max(40, L(g.W) * 0.5), 16);
+      }
+    }
+    // 建具：壁に沿って位置を動かす（at＝壁の始まりから扉の芯まで）
+    S.doors.forEach((d, di) => {
+      const r = doorRect(g, d);
+      if (!r) return;
+      const horiz = 'sep' in d.on;
+      const on2 = d.on;
+      const len = 'sep' in on2 ? segLen(on2.sep, on2.seg) : g.band[on2.band].y1 - g.band[on2.band].y0;
+      const at0 = d.at ?? len / 2;
+      const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+      grip(`gd${di}`, X(cx), Y(cy), {
+        paths: [`d.${di}.at`], axis: horiz ? 'x' : 'y', tap: `d.${di}.W`,
+        calc: (dx, dy) => [Math.max(d.W / 2, Math.min(len - d.W / 2, at0 + (horiz ? dx : dy)))],
+        label: (v) => `${doorNo(S, di)} 芯 ${f(Number(v[0]))}（壁の${horiz ? '西' : '北'}端から）`,
+      }, horiz ? Math.max(30, L(d.W) - 16) : 16, horiz ? 16 : Math.max(30, L(d.W) - 16));
+    });
+    // 電気：壁の器具は壁に沿って、天井の器具は縦横に
+    (S.elec ?? []).forEach((el, ei) => {
+      const p = elecPos(g, el), gr = g.room[el.room];
+      if (!p || !gr) return;
+      const along = el.side === 'N' || el.side === 'S' ? gr.x1 - gr.x0 : gr.y1 - gr.y0;
+      const inset = 5 / sc;
+      const px = el.side === 'E' ? p.x - inset : el.side === 'W' ? p.x + inset : p.x;
+      const py = el.side === 'N' ? p.y + inset : el.side === 'S' ? p.y - inset : p.y;
+      const ceil = el.side === 'C';
+      grip(`ge${ei}`, X(px), Y(py), {
+        paths: ceil ? [`e.${ei}.at`, `e.${ei}.at2`] : [`e.${ei}.at`], axis: ceil ? 'xy' : el.side === 'N' || el.side === 'S' ? 'x' : 'y', tap: el.h != null ? `e.${ei}.h` : `e.${ei}.at`,
+        calc: (dx, dy) => ceil
+          ? [Math.max(0, Math.min(gr.x1 - gr.x0, el.at + dx)), Math.max(0, Math.min(gr.y1 - gr.y0, (el.at2 ?? 0) + dy))]
+          : [Math.max(0, Math.min(along, el.at + (el.side === 'N' || el.side === 'S' ? dx : dy)))],
+        label: (v) => ceil ? `${el.n.replace(/（.*）/, '')} 西から${f(Number(v[0]))}・北から${f(Number(v[1]))}` : `${el.n.replace(/（.*）/, '')} 壁の端から${f(Number(v[0]))}`,
+      }, 20, 20, true);
+    });
+  }
+
   return (
     <div className="figwrap">
+      <DragTip tip={dragger.tip} />
       <div className="zoom" role="group" aria-label="拡大">
         {[1, 1.6, 2.4].map((z) => <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z === 1 ? '全体' : `×${z}`}</button>)}
       </div>
@@ -371,6 +454,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
           <rect x={0} y={0} width={Wz} height={Hh} fill="#fff" />
           {out}
           {top}
+          {handles.length ? <g className="grips">{handles}</g> : null}
         </svg>
       </div>
     </div>

@@ -6,6 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { levelName } from '../lib/sz/checks';
+import { applyB, checksB } from '../lib/sz/grid';
+import type { DragOut, Val } from './useDrag';
 import { engineFor, type AnyModel } from '../lib/sz/engine';
 import { LAYERS, type LayerId } from '../lib/sz/layers';
 import { overridesFrom, type MeasRow, type Store } from '../lib/sz/store';
@@ -44,6 +46,9 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const [edit, setEdit] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [open, setOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [step, setStep] = useState(10);
+  const [preview, setPreview] = useState<Record<string, Val> | null>(null);
   const [err, setErr] = useState('');
   const [visible, setVisible] = useState<Set<LayerId>>(() => new Set(LAYERS.map((l) => l.id)));
 
@@ -106,6 +111,13 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const eng = useMemo(() => engineFor(base), [base]);
   const st = useMemo(() => eng.state(ov), [eng, ov]);
   const A = st.A;
+  // 編集モードで動かしている間だけ、動かした値を重ねて描く（判定もその場で出し直す）
+  const view2 = useMemo(() => {
+    if (!st.v2) return null;
+    if (!preview) return { S: st.v2.S, A };
+    const S = applyB(st.v2.S, preview);
+    return { S, A: checksB(S) };
+  }, [st, A, preview]);
   const elevs = useMemo(() => (st.v2 ? elevListB(st.v2.S) : ELEVS), [st]);
   // 図面に無い面が選ばれていたら最初の面へ（URL で指定した面は残す）
   useEffect(() => { setElev((cur) => (elevs.some((x) => x.key === cur) ? cur : elevs[0].key)); }, [elevs]);
@@ -122,6 +134,23 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const applySteps = async (steps: { path: string; to: number | string }[]) => {
     for (const x of steps) await put(x.path, x.to);
   };
+
+  /** つまんで動かした結果をまとめて保存（読み直しは最後に1回） */
+  const putMany = async (ov2: Record<string, Val>) => {
+    const items = Object.entries(ov2).filter(([p, v]) => String(currentOf(p)) !== String(v));
+    try {
+      for (const [path, value] of items) await store.addMeasurement(drawingId, { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value });
+      await reload();
+    } catch {
+      const q = [...loadQ(), ...items.map(([path, value]) => ({ drawingId, path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, at: new Date().toISOString() }))];
+      saveQ(q);
+      setPending(q.filter((x) => x.drawingId === drawingId));
+    } finally {
+      setPreview(null);
+    }
+  };
+  const dragOut: DragOut = { onPreview: setPreview, onCommit: (o) => void putMany(o), onTap: setEdit };
+  const drag = editMode && !readOnly ? { step, out: dragOut } : undefined;
 
   const put = async (path: string, value: number | string | null) => {
     const m = { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value };
@@ -194,6 +223,19 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         ))}
       </nav>
 
+      {(tab === 'plan' || tab === 'elev') && st.v2 && !readOnly ? (
+        <div className={'editbar' + (editMode ? ' on' : '')}>
+          <button className="mini" aria-pressed={editMode} onClick={() => { setEditMode((v) => !v); setPreview(null); }}>{editMode ? '✓ 編集モード' : '✎ 編集モード'}</button>
+          {editMode ? (
+            <>
+              <span className="seg" role="group" aria-label="吸着の刻み">
+                {[1, 10, 50].map((n) => <button key={n} aria-pressed={step === n} onClick={() => setStep(n)}>{n}mm</button>)}
+              </span>
+              <span className="hint">橙の枠をつまんで動かす・離すと保存（元に戻すで戻せる）。ちょんと押すと数字で入れる</span>
+            </>
+          ) : <span className="hint">線や器具を図の上で動かして直せます</span>}
+        </div>
+      ) : null}
       {tab === 'plan' || tab === 'elev' ? (
         <div className="layers" aria-label="レイヤー">
           {LAYERS.map((l) => (
@@ -208,7 +250,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         {tab === 'plan' ? (
           <>
             {st.v1 ? <PlanView S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
-            {st.v2 ? <PlanBands S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
+            {view2 ? <PlanBands S={view2.S} A={view2.A} changed={preview ? new Set([...changed, ...Object.keys(preview)]) : changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} drag={drag} /> : null}
             {st.v2 ? (
               <>
                 <TitleBlock S={st.v2.S} sheet="平面図" />
@@ -226,7 +268,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
               {elevs.map((e) => <button key={e.key} aria-pressed={elev === e.key} onClick={() => setElev(e.key)}>{e.name}</button>)}
             </div>
             {st.v1 ? <ElevView elevKey={elev} S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
-            {st.v2 ? <ElevBands elevKey={elev} S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
+            {view2 ? <ElevBands elevKey={elev} S={view2.S} A={view2.A} changed={preview ? new Set([...changed, ...Object.keys(preview)]) : changed} visible={visible} onEdit={setEdit} drag={drag} /> : null}
             {st.v2 ? <TitleBlock S={st.v2.S} sheet={`展開図 ${elevs.find((x) => x.key === elev)?.name ?? ''}`} /> : null}
             <p className="hint">右の高さ・下の幅の数字をタップすると実測を入れられます。平面と同じ値なので、ここで変えると平面と判定も変わります。</p>
           </>
