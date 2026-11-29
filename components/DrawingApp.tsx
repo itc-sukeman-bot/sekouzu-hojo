@@ -16,7 +16,7 @@ import ElevBands, { elevListB } from './ElevBands';
 import EditSheet from './EditSheet';
 import MeetingPanel from './MeetingPanel';
 import PlanLines from './PlanLines';
-import { DoorTable, FinishTable, TitleBlock } from './SheetInfo';
+import { DoorTable, ElecTable, FinishTable, TitleBlock } from './SheetInfo';
 
 type Tab = 'plan' | 'elev' | 'naisun' | 'list' | 'meet';
 
@@ -214,6 +214,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
                 <TitleBlock S={st.v2.S} sheet="平面図" />
                 <h3 className="sh">建具表</h3><DoorTable S={st.v2.S} />
                 <h3 className="sh">仕上表</h3><FinishTable S={st.v2.S} />
+                {st.v2.S.elec?.length ? <><h3 className="sh">電気 器具表</h3><ElecTable S={st.v2.S} /></> : null}
               </>
             ) : null}
             <p className="hint">寸法の数字・壁をタップすると実測を入れられます。記号の丸をタップするとその面の展開図へ。橙＝実測で変えた所、赤＝NG、※仮＝図面から読めず仮に置いた値。</p>
@@ -261,6 +262,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
               <>
                 <h3>建具表</h3><DoorTable S={st.v2.S} />
                 <h3>仕上表</h3><FinishTable S={st.v2.S} />
+                {st.v2.S.elec?.length ? <><h3>電気 器具表</h3><ElecTable S={st.v2.S} /></> : null}
                 <h3>仕様・品番（承認図・見積から）</h3>
                 <div className="specs">
                   {[...st.v2.S.doors, ...st.v2.S.units, ...st.v2.S.fix].filter((x) => x.spec?.length).map((x) => (

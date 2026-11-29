@@ -8,7 +8,7 @@
  * 区間の数字・帯の奥行き（左）・壁・建具・器具・注記をタップすると onEdit(path)。
  */
 import { useState } from 'react';
-import { doorNo, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
+import { DEDICATED, doorNo, elecPos, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
@@ -19,6 +19,7 @@ interface Props {
   onEdit: (path: string) => void; onElev: (key: string) => void;
 }
 
+const DED = (n: string) => DEDICATED.some((w) => n.includes(w));
 const LEAF = 33;   // 扉の厚み
 const JAMB = 24;   // 縦枠の見付
 
@@ -269,6 +270,54 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
       top.push(<text key={k()} x={rx + 4} y={py} fontSize={fsS - 1} fill={LAYER.sunpo.color}>{fmt(y - dt.y)}</text>);
     }
   }
+
+  // ── 電気（記号は画面で一定の大きさ。壁の器具は壁から少し内側に）
+  const elecSeen: Record<string, number> = {};
+  if (on('denki')) (S.elec ?? []).forEach((el, ei) => {
+    const p0 = elecPos(g, el);
+    if (!p0) return;
+    const inset = 90;
+    const p = el.side === 'N' ? { x: p0.x, y: p0.y + inset } : el.side === 'S' ? { x: p0.x, y: p0.y - inset } : el.side === 'W' ? { x: p0.x + inset, y: p0.y } : el.side === 'E' ? { x: p0.x - inset, y: p0.y } : p0;
+    const cx = X(p.x), cy = Y(p.y);
+    const C = ngT.some((t) => t.startsWith(el.n)) ? MARK.ng : LAYER.denki.color;
+    const sw = { stroke: C, strokeWidth: 0.7, fill: 'none', vectorEffect: 'non-scaling-stroke' as const };
+    const tp = { onClick: () => onEdit(`e.${ei}.at`), style: { cursor: 'pointer' } };
+    // 同じ所に器具が重なるとき（高さ違い）は文字を下へずらす。東の壁の器具は文字を左へ
+    const key = `${Math.round(cx)}_${Math.round(cy)}`;
+    const nth = (elecSeen[key] = (elecSeen[key] ?? -1) + 1);
+    const lab = (t: string, dx = 7, dy = 3) => {
+      if (!on('chuki')) return;
+      const left = el.side === 'E';
+      top.push(<text key={k()} x={left ? cx - Math.abs(dx) : cx + dx} y={cy + dy + nth * 11} fontSize={Math.max(8, fsS - 2)} textAnchor={left ? 'end' : 'start'} fill={C} {...tp}>{t}</text>);
+    };
+    const hT = el.h != null ? ` H${fmt(el.h)}` : '';
+    switch (el.k) {
+      case 'outlet': case 'outletE': case 'outlet200': {
+        top.push(<circle key={k()} cx={cx} cy={cy} r={4} {...sw} fill="#fff" {...tp} />);
+        const v = el.side === 'N' || el.side === 'S';
+        top.push(<line key={k()} x1={v ? cx - 4 : cx} y1={v ? cy : cy - 4} x2={v ? cx + 4 : cx} y2={v ? cy : cy + 4} {...sw} />);
+        lab(`${el.cnt ?? 1}${el.k === 'outletE' ? 'E' : ''}${el.k === 'outlet200' ? ' 200V' : ''}${DED(el.n) ? ' 専' : ''}${hT}`);
+        break;
+      }
+      case 'switch': top.push(<circle key={k()} cx={cx} cy={cy} r={3} fill={C} {...tp} />); lab(`S${el.cnt ?? ''}${hT}`); break;
+      case 'light': top.push(<circle key={k()} cx={cx} cy={cy} r={6} {...sw} {...tp} />, <path key={k()} d={`M${cx - 4} ${cy - 4}L${cx + 4} ${cy + 4}M${cx + 4} ${cy - 4}L${cx - 4} ${cy + 4}`} {...sw} />); break;
+      case 'rail': top.push(<line key={k()} x1={cx} y1={cy} x2={cx} y2={Y(p.y + (el.len ?? 1000))} stroke={C} strokeWidth={2} {...tp} />); lab('レール', 5, (Y(p.y + (el.len ?? 1000)) - cy) / 2); break;
+      case 'smoke': top.push(<circle key={k()} cx={cx} cy={cy} r={6} {...sw} {...tp} />, <circle key={k()} cx={cx} cy={cy} r={3} {...sw} />); lab('警報器', 8); break;
+      case 'tv': top.push(<circle key={k()} cx={cx} cy={cy} r={5} {...sw} fill="#fff" {...tp} />, <circle key={k()} cx={cx} cy={cy} r={2} fill={C} />); lab(`TV${hT}`); break;
+      case 'lan': top.push(<rect key={k()} x={cx - 4} y={cy - 4} width={8} height={8} {...sw} fill="#fff" {...tp} />); lab(`LAN${hT}`); break;
+      case 'ac': {
+        const v = el.side === 'E' || el.side === 'W';
+        const [w, d] = v ? [L(250), L(800)] : [L(800), L(250)];
+        top.push(<rect key={k()} x={cx - w / 2} y={cy - d / 2} width={w} height={d} {...sw} {...tp} />);
+        lab(`AC 下端${fmt(el.h ?? 0)}`, -w / 2 - 2, -d / 2 - 3);
+        break;
+      }
+      case 'panel': top.push(<rect key={k()} x={cx - 3} y={cy - L(200)} width={6} height={L(400)} fill={C} opacity={0.35} stroke={C} strokeWidth={0.6} {...tp} />); lab(`分電盤${hT}`); break;
+      case 'fan': top.push(<rect key={k()} x={cx - 5} y={cy - 5} width={10} height={10} {...sw} {...tp} />, <path key={k()} d={`M${cx - 5} ${cy - 5}L${cx + 5} ${cy + 5}M${cx + 5} ${cy - 5}L${cx - 5} ${cy + 5}`} {...sw} />); lab(el.n.includes('浴室乾燥') ? '浴乾' : '換気扇'); break;
+      case 'intercom': top.push(<rect key={k()} x={cx - 4} y={cy - 5} width={8} height={10} {...sw} {...tp} />); lab(`ｲﾝﾀｰﾎﾝ${hT}`); break;
+      case 'ctrl': top.push(<rect key={k()} x={cx - 3} y={cy - 3} width={6} height={6} fill={C} {...tp} />); lab(`ﾘﾓｺﾝ${hT}`, 5, -4); break;
+    }
+  });
 
   // ── 方位（北が上）
   top.push(

@@ -78,7 +78,7 @@ import { WIN339 } from '../lib/sz/models/win339';
 import { applyB, checksB, geoB } from '../lib/sz/grid';
 const wb = (ov: Overrides) => checksB(applyB(WIN339, ov));
 const wA = wb({});
-eq('ウィン青山 件数', count(wA), { ng: 4, wa: 4, ok: 15 });
+eq('ウィン青山 件数', count(wA), { ng: 4, wa: 5, ok: 28 });
 eq('ウィン青山 NG', wA.filter((a) => a.lv === 'ng').map((a) => a.t), [
   'UB LIXIL BW-1014LBE 据付寸法', '開き戸 W850（廊下｜洋室） 高さ', '上吊片引戸 W1450（廊下｜洗面室） 開口幅', '上吊片引戸 W1450（廊下｜洗面室） 高さ']);
 eq('帯の幅がそろう', Object.values(geoB(WIN339).band).map((b) => b.sum), [2745, 2745, 2745, 2745]);
@@ -107,4 +107,15 @@ const b3f = pl({ 'k.x-b3.kutai': 2300 }).find((l) => l.id === 'x-b3')!;
 eq('東西 b3 躯体2300：削っても入らない', b3f.status, 'fail');
 eq('割付を入れると内寸の判定がOK', wb({ 'k.y.kutai': 8700, ...Object.fromEntries(y1.steps.map((s) => [s.path, s.to])) }).find((a) => a.t.startsWith('南北'))?.lv, 'ok');
 console.log(`${pass} passed, ${fail} failed (with plan)`);
+if (fail) process.exit(1);
+
+// 11. 電気
+const noLan = { ...WIN339, elec: WIN339.elec!.filter((e) => e.k !== 'lan') };
+eq('LANが無いとNG', checksB(applyB(noLan, {})).find((a) => a.t.endsWith('LAN（情報コンセント）'))?.lv, 'ng');
+const swi = WIN339.elec!.findIndex((e) => e.n.startsWith('洋室 スイッチ'));
+eq('洋室スイッチを扉の前へ動かすとNG', wb({ [`e.${swi}.at`]: 1800 }).some((a) => a.t.startsWith('洋室 スイッチ（レール） が建具と重なる')), true);
+const ac = WIN339.elec!.findIndex((e) => e.k === 'ac');
+eq('エアコンを下がり天井の下へ動かすとNG', wb({ [`e.${ac}.at`]: 4500 }).find((a) => a.t.endsWith('の取付高さ') && a.t.startsWith('エアコン'))?.lv, 'ng');
+eq('電気は全部仮', wb({}).filter((a) => a.t.includes('スイッチ') && a.t.endsWith('の高さ')).every((a) => a.prov), true);
+console.log(`${pass} passed, ${fail} failed (with elec)`);
 if (fail) process.exit(1);

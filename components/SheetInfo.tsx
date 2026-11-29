@@ -3,7 +3,7 @@
  * 図面の欄外：表題・寸法の決まり・凡例・建具表・仕上表。
  * 職人が図だけ見て読めるように、図に描いた記号の意味と、寸法がどこからどこまでかをここに書く。
  */
-import { doorNo, hv, type BandsModel } from '../lib/sz/grid';
+import { ELEC_NAME, doorNo, hv, type BandsModel } from '../lib/sz/grid';
 import { fmt } from '../lib/sz/checks';
 import { LAYER, MARK } from '../lib/sz/layers';
 
@@ -25,6 +25,7 @@ export function TitleBlock({ S, sheet }: { S: BandsModel; sheet: string }) {
         <span><svg width="22" height="10"><rect x="1" y="1" width="20" height="8" fill="none" stroke={LAYER.kutai.color} strokeWidth="0.7" strokeDasharray="6 3" /></svg>梁・下がり天井（上にある）</span>
         <span><svg width="22" height="10"><line x1="1" y1="5" x2="21" y2="5" stroke={LAYER.kijun.color} strokeWidth="0.8" strokeDasharray="8 2 2 2" /></svg>基準墨</span>
         <span><svg width="20" height="12"><polygon points="16,6 6,1 6,11" fill="#333" /><circle cx="7" cy="6" r="5" fill="#fff" stroke="#333" strokeWidth="0.5" /></svg>展開図の記号（三角が見る向き）</span>
+        <span style={{ color: LAYER.denki.color, whiteSpace: 'normal' }}>電気：⦶コンセント（数字＝口数、E＝アース、専＝専用回路）●S スイッチ ⊗ 照明 ◎TV □LAN ⊠ 換気扇 H＝FLからの高さ</span>
         <span><i style={{ background: MARK.changed }} />実測で変えた所</span>
         <span><i style={{ background: MARK.ng }} />NG</span>
       </div>
@@ -78,5 +79,48 @@ export function FinishTable({ S }: { S: BandsModel }) {
         })}
       </tbody>
     </table>
+  );
+}
+
+/** 電気の器具表と回路表 */
+export function ElecTable({ S }: { S: BandsModel }) {
+  const E = S.elec ?? [];
+  if (!E.length) return null;
+  const roomN = (id: string) => S.rooms.find((r) => r.id === id)?.n.replace(/（.*）/, '') ?? id;
+  const wall = (s: string) => ({ N: '北の壁', S: '南の壁', E: '東の壁', W: '西の壁', C: '天井' } as Record<string, string>)[s];
+  const C = S.circuits ?? [];
+  return (
+    <>
+      {S.elecNote ? <p className="hint">{S.elecTmp ? '※仮：' : ''}{S.elecNote}</p> : null}
+      <table className="dt">
+        <colgroup><col /><col style={{ width: '30%' }} /><col style={{ width: 64 }} /><col style={{ width: 40 }} /></colgroup>
+        <thead><tr><th>器具</th><th>場所</th><th>高さ</th><th>回路</th></tr></thead>
+        <tbody>
+          {E.map((e, i) => (
+            <tr key={i}>
+              <td>{e.n}{e.cnt && e.cnt > 1 ? `（${e.cnt}${e.k === 'switch' ? '連' : '口'}）` : ''}<span className="sub">{ELEC_NAME[e.k]}{e.spec ? `・${e.spec}` : ''}</span></td>
+              <td>{roomN(e.room)}<span className="sub">{wall(e.side)}{e.side === 'C' ? '' : ` 端から${fmt(e.at)}`}</span></td>
+              <td className="num">{e.h != null ? `FL${fmt(e.h)}` : '天井'}{S.elecTmp ? '※仮' : ''}</td>
+              <td className="num">{e.c ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3 className="sh">回路（分電盤）</h3>
+      <table className="dt">
+        <colgroup><col style={{ width: 40 }} /><col /><col style={{ width: '28%' }} /></colgroup>
+        <thead><tr><th>回路</th><th>つなぐ器具</th><th>種別</th></tr></thead>
+        <tbody>
+          {C.map((c) => (
+            <tr key={c.id}>
+              <td className="no">{c.id}</td>
+              <td>{c.n}<span className="sub">{E.filter((e) => e.c === c.id).map((e) => e.n.replace(/（.*）/, '')).join('・')}</span></td>
+              <td>{c.ded ? '専用' : '一般'}{c.v ? ` ${c.v}V` : ''}{c.amp ? ` ${c.amp}A` : ''}</td>
+            </tr>
+          ))}
+          <tr><td className="no">予備</td><td>2回路</td><td /></tr>
+        </tbody>
+      </table>
+    </>
   );
 }

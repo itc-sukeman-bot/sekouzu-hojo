@@ -52,10 +52,24 @@ export interface BBeam { n: string; room: string; bottom: string; near?: number[
 export interface ElevItem { layer: 'kigu' | 'tategu' | 'denki' | 'kutai'; label?: string; lp?: 'top' | 'mid' | 'bottom'; kind?: 'hinged' | 'sliding' | 'box'; x: number | string; w: number | string; y0: number | string; y1: number | string }
 export interface BElev {
   key: string; name: string; room: string;
-  width: { band: string; seg?: string } ;        // seg あり＝区間の幅、なし＝帯の奥行き
+  width: { band: string; seg?: string; seg2?: string; band2?: string } ;   // seg あり＝区間の幅（seg2 まで続けて）、なし＝帯の奥行き（band2 まで続けて）
   look?: 'N' | 'S' | 'E' | 'W';                  // 部屋に立って見る向き（無ければ北向き）（左右はここから決まる）
   items: ElevItem[];
 }
+
+/**
+ * 電気。壁の器具は side（部屋のどの壁）と at（その壁の始まり＝西・北の端から）、h（FL から器具の中心）。
+ * 天井の器具は side 'C'、at＝部屋の西端から、at2＝北端から。レールは len（at2 から南へ）。
+ */
+export type ElecKind = 'outlet' | 'outletE' | 'outlet200' | 'switch' | 'light' | 'rail' | 'panel' | 'intercom' | 'ac' | 'fan' | 'tv' | 'lan' | 'smoke' | 'ctrl';
+export interface BElec { k: ElecKind; n: string; room: string; side: 'N' | 'S' | 'E' | 'W' | 'C'; at: number; at2?: number; len?: number; h?: number; c?: string; cnt?: number; spec?: string }
+export interface BCircuit { id: string; n: string; ded?: boolean; v?: 100 | 200; amp?: number }
+export const ELEC_NAME: Record<ElecKind, string> = {
+  outlet: 'コンセント', outletE: 'コンセント（アース付）', outlet200: 'コンセント 200V', switch: 'スイッチ', light: '照明', rail: 'ライティングレール',
+  panel: '分電盤', intercom: 'インターホン親機', ac: 'エアコン', fan: '換気扇', tv: 'テレビ端子', lan: 'LAN（情報コンセント）', smoke: '住宅用火災警報器', ctrl: 'リモコン・操作盤',
+};
+/** 専用回路が要る器具（名前に含まれる語） */
+export const DEDICATED = ['IH', 'エアコン', '浴室乾燥', '洗濯機', '電子レンジ', '食洗機'];
 
 export interface BandsModel {
   kind: 'bands';
@@ -84,6 +98,8 @@ export interface BandsModel {
   datum?: { x: number; y: number; xName: string; yName: string };
   /** 玄関（入口）の位置 */
   entry?: { band: string; seg: string; side: 'N' | 'S' | 'E' | 'W' };
+  /** 電気（器具・回路）。elecTmp＝全部仮置き */
+  elec?: BElec[]; circuits?: BCircuit[]; elecTmp?: boolean; elecNote?: string;
   frame?: Record<string, { core?: number | null; kutai?: number | null; finA?: number; finB?: number }>;
 }
 
@@ -103,11 +119,13 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
       case 'd': { const d = S.doors[+p[1]] as unknown as Record<string, unknown>; if (d) d[p[2]] = typeof d[p[2]] === 'string' ? String(v) : Number(v); break; }
       case 'fx': { const f = S.fix[+p[1]] as unknown as Record<string, unknown>; if (f) f[p[2]] = Number(v); break; }
       case 'u': { const u = S.units[+p[1]] as unknown as Record<string, unknown>; if (u) u[p[2]] = typeof u[p[2]] === 'string' ? String(v) : Number(v); break; }
+      case 'e': { const e = S.elec?.[+p[1]] as unknown as Record<string, unknown>; if (e) e[p[2]] = typeof e[p[2]] === 'string' ? String(v) : Number(v); break; }
       case 'k': { S.frame ??= {}; const f = (S.frame[p[1]] ??= {}) as Record<string, number>; f[p[2]] = Number(v); break; }
     }
   }
   // 仮置き：図面データの tmp と、入れていない仕上げ代。実測が入った所は外す
-  const fins = frameLines(S).flatMap((l) => [`k.${l}.finA`, `k.${l}.finB`]);
+  const fins = [...frameLines(S).flatMap((l) => [`k.${l}.finA`, `k.${l}.finB`]),
+    ...(S.elecTmp ? (S.elec ?? []).flatMap((e, i) => [`e.${i}.at`, ...(e.h != null ? [`e.${i}.h`] : []), ...(e.c ? [`e.${i}.c`] : [])]) : [])];
   S.tmp = [...new Set([...(S.tmp ?? []), ...fins])].filter((x) => !(x in ov));
   return S;
 }
@@ -124,6 +142,7 @@ export function planValueB(base: BandsModel, path: string): number | string | nu
     case 'd': return ((base.doors[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'fx': return ((base.fix[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'u': return ((base.units[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
+    case 'e': return ((base.elec?.[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'k': {
       const f = base.frame?.[p[1]] ?? {};
       if (p[2] === 'finA' || p[2] === 'finB') return f[p[2]] ?? (base.h.fin as number) ?? 50;
@@ -152,6 +171,7 @@ export function pathLabelB(base: BandsModel, path: string): string {
     case 'd': return `${base.doors[+p[1]]?.n ?? '建具'} ${D[p[2]] ?? p[2]}`;
     case 'fx': return `${base.fix[+p[1]]?.n ?? '器具'} ${F[p[2]] ?? p[2]}`;
     case 'u': return `${base.units[+p[1]]?.n ?? 'ユニット'} ${U[p[2]] ?? p[2]}`;
+    case 'e': { const e = base.elec?.[+p[1]]; const K: Record<string, string> = { at: '位置（壁の西・北の端から）', at2: '位置（北の端から）', h: '高さ FL+', c: '回路' }; return `${e?.n ?? '電気'} ${K[p[2]] ?? p[2]}`; }
     case 'k': {
       const end = p[1] === 'y' ? { finA: '北', finB: '南' } : { finA: '西', finB: '東' };
       const K: Record<string, string> = { core: '図面の芯々', kutai: '解体後の躯体内法（躯体面〜躯体面）', finA: `仕上げ代 ${end.finA}（躯体面→仕上げ面）`, finB: `仕上げ代 ${end.finB}（躯体面→仕上げ面）` };
@@ -360,7 +380,10 @@ export function checksB(S: BandsModel): Check[] {
     }
   }
 
-  // 8. 内寸計画：解体後の躯体内法が入った線だけ判定に出す
+  // 8. 電気
+  elecChecks(S, g, add);
+
+  // 9. 内寸計画：解体後の躯体内法が入った線だけ判定に出す
   for (const L of planLines(S)) {
     if (L.kutai == null) continue;
     const z = L.items.find((x) => x.kind === 'room')?.zone ?? '';
@@ -369,6 +392,93 @@ export function checksB(S: BandsModel): Check[] {
     else add('ng', `${L.name}の内寸が足りない（削っても入らない）`, `使える${f(L.avail!)}／最小でも${f(L.minSum)}`, '器具・ユニットの小さいものに変えるなど、計画を変える', z);
   }
   return A;
+}
+
+/** 電気の器具の位置（平面の座標）と、どの壁の面か */
+export function elecPos(g: Geo, e: BElec): { x: number; y: number } | null {
+  const r = g.room[e.room];
+  if (!r) return null;
+  switch (e.side) {
+    case 'N': return { x: r.x0 + e.at, y: r.y0 };
+    case 'S': return { x: r.x0 + e.at, y: r.y1 };
+    case 'W': return { x: r.x0, y: r.y0 + e.at };
+    case 'E': return { x: r.x1, y: r.y0 + e.at };
+    default: return { x: r.x0 + e.at, y: r.y0 + (e.at2 ?? 0) };
+  }
+}
+
+/** 建具の開口（枠外）を平面の座標で */
+export function doorRect(g: Geo, d: BDoor): { x0: number; x1: number; y0: number; y1: number } | null {
+  if ('sep' in d.on) {
+    const sp = g.sep[d.on.sep], sx = g.band[d.on.sep]?.seg[d.on.seg];
+    if (!sp || !sx) return null;
+    const cx = sx.x0 + (d.at ?? (sx.x1 - sx.x0) / 2);
+    return { x0: cx - d.W / 2, x1: cx + d.W / 2, y0: sp.y0 - 1, y1: sp.y1 + 1 };
+  }
+  const b = g.band[d.on.band], sx = b?.seg[d.on.seg];
+  if (!b || !sx) return null;
+  const cy = b.y0 + (d.at ?? (b.y1 - b.y0) / 2);
+  return { x0: sx.x0 - 1, x1: sx.x1 + 1, y0: cy - d.W / 2, y1: cy + d.W / 2 };
+}
+
+function elecChecks(S: BandsModel, g: Geo, add: (lv: Level, t: string, val: string, fix: string, zone: string, deps?: string[]) => void) {
+  const E = S.elec ?? [];
+  if (!E.length) return;
+  const f = fmt;
+  const roomN = (id: string) => S.rooms.find((r) => r.id === id)?.n ?? id;
+  E.forEach((e, i) => {
+    const deps = [`e.${i}.at`, `e.${i}.h`];
+    // 建具の開口と重なる（壁の器具で、扉の高さより下）
+    if (e.side !== 'C') {
+      const p = elecPos(g, e);
+      if (p) for (const d of S.doors) {
+        const r = doorRect(g, d);
+        if (!r) continue;
+        const pad = 80;   // 枠の外に器具の幅半分＋α
+        const onWall = e.side === 'N' || e.side === 'S' ? Math.abs(p.y - (r.y0 + r.y1) / 2) < 120 && p.x > r.x0 - pad && p.x < r.x1 + pad
+          : Math.abs(p.x - (r.x0 + r.x1) / 2) < 120 && p.y > r.y0 - pad && p.y < r.y1 + pad;
+        if (onWall && (d.unit || (e.h ?? 0) < d.H + 100)) add('ng', `${e.n} が建具と重なる`, `${roomN(e.room)}の${{ N: '北', S: '南', E: '東', W: '西' }[e.side]}の壁・${d.n.split('（')[0]}の開口にかかる`, '器具を建具の枠から100以上離す', e.room, deps);
+      }
+    }
+    if (e.k === 'switch' && e.h != null) {
+      const [a, b] = S.rules.swH;
+      add(e.h >= a && e.h <= b ? 'ok' : 'wa', `${e.n} の高さ`, `FL${f(e.h)}（目安${f(a)}〜${f(b)}）`, e.h >= a && e.h <= b ? '' : '他のスイッチと高さをそろえる', e.room, [`e.${i}.h`]);
+    }
+    if (e.k === 'ac' && e.h != null) {
+      const room = S.rooms.find((r) => r.id === e.room);
+      const top = e.h + 300 + 50;   // 本体高さ約300＋上のあき50
+      let lim = room ? hv(S, room.ch) : Infinity, by = 'CH';
+      for (const bm of S.beams) {
+        if (bm.room !== e.room || !bm.side || !bm.w) continue;
+        const gr = g.room[bm.room], p = elecPos(g, e);
+        if (!gr || !p) continue;
+        const inside = bm.side === 'S' ? p.y > gr.y1 - bm.w - 400 : bm.side === 'N' ? p.y < gr.y0 + bm.w + 400 : bm.side === 'W' ? p.x < gr.x0 + bm.w + 400 : p.x > gr.x1 - bm.w - 400;
+        if (inside && hv(S, bm.bottom) < lim) { lim = hv(S, bm.bottom); by = bm.n; }
+      }
+      add(top <= lim ? 'ok' : 'ng', `${e.n} の取付高さ`, `本体下端FL${f(e.h)}＋本体300＋あき50＝${f(top)}／${by} FL${f(lim)}`, top <= lim ? '' : `下端をFL${f(lim - 350)}以下に下げるか、梁を避けた位置へ`, e.room, [`e.${i}.h`, `e.${i}.at`]);
+    }
+  });
+  // 専用回路
+  const C = S.circuits ?? [];
+  for (const e of E) {
+    // 専用回路を見るのは、器具をつなぐコンセントと UB 付属の浴室乾燥機（エアコン本体・スイッチ・リモコンは同じ回路でよい）
+    const target = (e.k.startsWith('outlet') && DEDICATED.some((w) => e.n.startsWith(w) || e.n.includes(`${w} `) || e.n.includes(`${w}専用`))) || (e.k === 'fan' && e.n.includes('浴室乾燥'));
+    if (!target) continue;
+    const c = C.find((x) => x.id === e.c);
+    const others = E.filter((x) => x !== e && x.c === e.c && !['switch', 'ctrl', 'ac'].includes(x.k));
+    const ok = !!c?.ded && !others.length;
+    add(ok ? 'ok' : 'ng', `${e.n} の専用回路`, c ? `回路${c.id} ${c.n}${others.length ? `（ほかに${others.map((x) => x.n).join('・')}）` : ''}` : '回路が未設定', ok ? '' : '分電盤に単独の回路を取る（電気屋と確認）', e.room, [`e.${E.indexOf(e)}.c`]);
+  }
+  // 居室に要るもの：テレビ・LAN・火災警報器（すけまん指定：TV・LANは必須）
+  for (const r of S.rooms.filter((x) => !x.wet && !x.corridor && S.elec!.some((e) => e.room === x.id) && /洋室|居室|寝室|LD|リビング/.test(x.n))) {
+    for (const [k, why] of [['tv', 'テレビ端子は必須'], ['lan', 'LANは必須'], ['smoke', '寝室は住宅用火災警報器が必要（消防法）']] as const) {
+      const has = E.some((e) => e.room === r.id && e.k === k);
+      add(has ? 'ok' : 'ng', `${r.n}の${ELEC_NAME[k]}`, has ? 'あり' : 'なし', has ? '' : why, r.id);
+    }
+  }
+  // 分電盤の回路数
+  const panel = E.find((e) => e.k === 'panel');
+  if (panel && C.length) add('wa', '分電盤の回路数', `${C.length}回路（専用${C.filter((c) => c.ded).length}）＋予備2で ${C.length + 2}回路以上の盤`, '既存の主幹容量（契約A）と盤の回路数を現調で確認', panel.room);
 }
 
 // ───────────── 内寸計画 ─────────────
@@ -521,6 +631,7 @@ export function listRowsB(S: BandsModel): { group: string; paths: string[] }[] {
     { group: '建具', paths: S.doors.flatMap((d, i) => (d.unit ? ['W'] : ['W', 'H', 'eff', 'wallMin', 'wallMax']).map((k) => `d.${i}.${k}`)) },
     { group: '器具', paths: S.fix.flatMap((_, i) => ['W', 'D'].map((k) => `fx.${i}.${k}`)) },
     { group: 'ユニット', paths: S.units.flatMap((_, i) => ['needX', 'needY', 'outX', 'outY', 'floorSL'].map((k) => `u.${i}.${k}`)) },
+    ...(S.elec?.length ? [{ group: '電気（位置・高さ）', paths: S.elec.flatMap((e, i) => [`e.${i}.at`, ...(e.side === 'C' ? [`e.${i}.at2`] : []), ...(e.h != null ? [`e.${i}.h`] : [])]) }] : []),
     { group: '内寸計画（躯体と仕上げ代）', paths: frameLines(S).flatMap((l) => ['core', 'kutai', 'finA', 'finB'].map((k) => `k.${l}.${k}`)) },
   ];
 }
@@ -538,3 +649,14 @@ export function choicesB(path: string, S: BandsModel): { v: string; l: string }[
 export { WALLS, FLOORS };
 
 export const doorNo = (S: BandsModel, i: number) => S.doors[i]?.no ?? `D${i + 1}`;
+
+/** 展開図の壁の範囲：平面のどの軸で、どこからどこまでか */
+export function elevSpan(g: Geo, e: BElev): { axis: 'x' | 'y'; o: number; W: number } {
+  const b = g.band[e.width.band];
+  if (e.width.seg) {
+    const a = b.seg[e.width.seg], z = b.seg[e.width.seg2 ?? e.width.seg];
+    return { axis: 'x', o: a.x0, W: z.x1 - a.x0 };
+  }
+  const z = g.band[e.width.band2 ?? e.width.band];
+  return { axis: 'y', o: b.y0, W: z.y1 - b.y0 };
+}

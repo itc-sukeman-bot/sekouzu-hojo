@@ -4,7 +4,7 @@
  * 右の高さ・下の幅をタップすると onEdit(path)。'F' は床断面。
  */
 import { floorThick } from '../lib/sz/model';
-import { geoB, hv, refPath, type BandsModel } from '../lib/sz/grid';
+import { elecPos, elevSpan, geoB, hv, refPath, type BandsModel } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
@@ -32,8 +32,8 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
   if (!e) return null;
   const g = geoB(S);
   const room = S.rooms.find((r) => r.id === e.room);
-  const b = g.band[e.width.band];
-  const W = e.width.seg ? (b.seg[e.width.seg].x1 - b.seg[e.width.seg].x0) : b.y1 - b.y0;
+  const span = elevSpan(g, e);
+  const W = span.W;
   const wPath = e.width.seg ? `m.${e.width.band}.${e.width.seg}` : `mh.${e.width.band}`;
   const fl = Number(S.h.fl), slabFL = Number(S.h.slab) - fl;
   const ch = room && !room.noCeil ? hv(S, room.ch) : slabFL;   // 直天井・UB はスラブ下まで
@@ -137,6 +137,31 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     }
   }
 
+  // 電気：この面（見る向きの壁）にある器具を、平面の位置から置く
+  const elecHere = (S.elec ?? []).map((el, ei) => ({ el, ei })).filter(({ el }) => el.room === e.room && el.side === look && el.h != null);
+  const labRows: { x0: number; x1: number; y: number }[] = [];
+  if (on('denki')) for (const { el, ei } of [...elecHere].sort((p, q) => (q.el.h ?? 0) - (p.el.h ?? 0))) {
+    const p = elecPos(g, el);
+    if (!p) continue;
+    const pos = (span.axis === 'x' ? p.x : p.y) - span.o;
+    if (pos < -1 || pos > W + 1) continue;
+    const [w, h] = el.k === 'ac' ? [800, 300] : el.k === 'panel' ? [400, 500] : el.k === 'intercom' ? [150, 200] : el.k === 'fan' ? [250, 250] : el.k === 'ctrl' ? [120, 120] : [70 * (el.cnt && el.k === 'switch' ? 1.6 : 1), 120];
+    const x = xOf(pos - w / 2, w);
+    const y0 = el.k === 'ac' ? el.h! : el.h! - h / 2;
+    const tmp = S.tmp?.includes(`e.${ei}.h`);
+    out.push(<rect key={k()} x={X(x)} y={Y(y0 + h)} width={w * sc} height={h * sc} {...st('denki')} onClick={() => onEdit(`e.${ei}.h`)} style={{ cursor: 'pointer' }} />);
+    if (on('chuki')) {
+      const short = el.k === 'ac' ? 'AC' : el.k === 'panel' ? '分電盤' : el.k === 'tv' ? 'TV' : el.k === 'lan' ? 'LAN' : el.k === 'switch' ? `S${el.cnt ?? ''}` : el.k === 'intercom' ? 'ｲﾝﾀｰﾎﾝ' : el.k === 'fan' ? '換気扇' : el.k === 'ctrl' ? 'ﾘﾓｺﾝ' : `C${el.cnt ?? 1}${el.k === 'outletE' ? 'E' : ''}`;
+      const t = `${short} ${el.k === 'ac' ? '下端' : ''}FL${fmt(el.h!)}${tmp ? '※仮' : ''}`;
+      const tw = t.length * (fs - 3) * 0.62, tx = Math.min(Math.max(X(x + w / 2), X(0) + tw / 2), X(W) - tw / 2);
+      let ty = Y(y0 + h) - 3;
+      // 近い器具の文字が重なるときは上へ積む
+      while (labRows.some((r) => Math.abs(r.y - ty) < fs - 2 && tx + tw / 2 > r.x0 && tx - tw / 2 < r.x1)) ty -= fs - 2;
+      labRows.push({ x0: tx - tw / 2, x1: tx + tw / 2, y: ty });
+      out.push(<text key={k()} x={tx} y={ty} fontSize={fs - 3} textAnchor="middle" fill={LAYER.denki.color} onClick={() => onEdit(`e.${ei}.h`)} style={{ cursor: 'pointer' }}>{t}</text>);
+    }
+  }
+
   if (on('sunpo')) {
     const xr = X(W) + 10;
     out.push(<line key={k()} x1={xr} y1={Y(slabFL)} x2={xr} y2={Y(-fl)} {...st('sunpo')} />);
@@ -183,6 +208,7 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     const src = p[0] === 'd' ? S.doors[+p[1]] : p[0] === 'u' ? S.units[+p[1]] : undefined;
     if (src?.spec && !specs.some((x) => x.n === src.n)) specs.push({ n: src.n, items: src.spec });
   }
+  if (elecHere.length) specs.push({ n: '電気（この面）', items: elecHere.map(({ el }) => `${el.n}　FL${fmt(el.h!)}${el.c ? `　回路${el.c}` : ''}${el.spec ? `　${el.spec}` : ''}`) });
   const gr = g.room[e.room];
   for (const f of S.fix) {
     const inRoom = f.room === e.room || (f.band && f.seg && (g.band[f.band]?.seg[f.seg]?.s.room ?? f.seg) === e.room);
