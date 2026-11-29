@@ -11,9 +11,21 @@ const count = (A: { lv: string }[]) => ({ ng: A.filter((a) => a.lv === 'ng').len
 
 // 1. 初期値は試作と同じ判定
 const base = run({});
-eq('初期の件数', count(base.A), { ng: 1, wa: 1, ok: 19 });
+eq('初期の件数', count(base.A), { ng: 1, wa: 2, ok: 21 });
 eq('初期のNGは折戸の高さ', base.A.filter((a) => a.lv === 'ng').map((a) => a.t), ['クローゼット折戸 B1423 高さ']);
-eq('初期の要確認は枕棚', base.A.filter((a) => a.lv === 'wa').map((a) => a.val), ['棚上端FL1,874／梁下FL1,895（あき21）']);
+eq('初期の要確認は枕棚と排水', base.A.filter((a) => a.lv === 'wa').map((a) => a.t), ['枕棚と梁の取合い', '排水の勾配']);
+
+// 二重床
+eq('居室の脚76', base.A.find((a) => a.t === '居室の置床（支持脚）')?.val.startsWith('脚76mm'), true);
+eq('水回りの脚86.2', base.A.find((a) => a.t === '水回りの置床（支持脚）')?.val.startsWith('脚86.2mm'), true);
+const dr = run({ 'h.drainRun': 2000 });
+eq('横引き2000でNG（必要110＞86.2）', dr.A.find((a) => a.t === '排水の勾配')?.lv, 'ng');
+const dr2 = run({ 'h.drainRun': 2000, 'h.fl': 150 });
+eq('FL150なら排水OK', dr2.A.find((a) => a.t === '排水の勾配')?.lv, 'ok');
+const low = run({ 'h.fl': 80 });
+eq('FL80で居室の脚36はNG', low.A.find((a) => a.t === '居室の置床（支持脚）')?.lv, 'ng');
+const tile = run({ 'h.floorWet': 'OF5' });
+eq('タイルにすると脚78', tile.A.find((a) => a.t === '水回りの置床（支持脚）')?.val.startsWith('脚78mm'), true);
 eq('南の全長', base.R.bottom.sum, 7000);
 eq('廊下有効（D500）', corridor(base.S, base.R), 780);
 

@@ -4,7 +4,7 @@
  * 右側の高さの数字・下の幅の数字をタップすると onEdit(path) を呼ぶ。保存先は平面と同じ path。
  */
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { Model } from '../lib/sz/model';
+import { floorThick, type Model } from '../lib/sz/model';
 import { fmt, type Check, type Resolved } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 
@@ -13,6 +13,7 @@ export const ELEVS: { key: string; name: string }[] = [
   { key: 'B', name: 'B クローゼット面' },
   { key: 'W', name: '洗面' },
   { key: 'T', name: 'トイレ（扉側）' },
+  { key: 'F', name: '床断面' },
 ];
 
 interface Item { layer: LayerId; x: number; w: number; y0: number; y1: number; label?: string; zone?: string; dash?: boolean }
@@ -92,7 +93,11 @@ interface Props {
   onEdit: (path: string) => void;
 }
 
-export default function ElevView({ elevKey, S, R, A, changed, visible, onEdit }: Props) {
+export default function ElevView(props: Props) {
+  return props.elevKey === 'F' ? <FloorSection {...props} /> : <WallElev {...props} />;
+}
+
+function WallElev({ elevKey, S, R, A, changed, visible, onEdit }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [Wpx, setW] = useState(360);
   useLayoutEffect(() => {
@@ -133,6 +138,19 @@ export default function ElevView({ elevKey, S, R, A, changed, visible, onEdit }:
     out.push(<line key={k()} x1={X(-200)} y1={Y(-g.fl)} x2={X(g.W + 200)} y2={Y(-g.fl)} {...st('kutai')} />);
   }
   if (on('kijun')) out.push(<line key={k()} x1={X(-200)} y1={Y(0)} x2={X(g.W + 200)} y2={Y(0)} {...st('kijun')} />);
+  // 二重床：FL から下へ仕上げ・下地の層、その下に支持脚（300ピッチ）
+  const ft = S.floors?.[elevKey === 'W' || elevKey === 'T' ? S.h.floorWet : S.h.floorRoom];
+  if (ft && on('yuka')) {
+    let z = 0;
+    for (const [, t] of [...ft.layers].reverse()) {
+      z -= t;
+      out.push(<line key={k()} x1={X(0)} y1={Y(z)} x2={X(g.W)} y2={Y(z)} {...st('yuka')} />);
+    }
+    const bottom = -floorThick(ft);
+    for (let px = 150; px < g.W; px += 300) {
+      out.push(<line key={k()} x1={X(px)} y1={Y(bottom)} x2={X(px)} y2={Y(-g.fl)} {...st('yuka')} />);
+    }
+  }
 
   for (const it of g.items) {
     if (!on(it.layer)) continue;
@@ -180,6 +198,105 @@ export default function ElevView({ elevKey, S, R, A, changed, visible, onEdit }:
   return (
     <div ref={box} className="fig">
       <svg width={Wpx} height={Hh} viewBox={`0 0 ${Wpx} ${Hh}`} role="img" aria-label={`展開図 ${elevKey}`}>
+        <rect x={0} y={0} width={Wpx} height={Hh} fill="#fff" />
+        {out}
+      </svg>
+    </div>
+  );
+}
+
+/**
+ * 床断面（二重床）。居室と水回りを並べ、SL→支持脚→下地→仕上げ→FL を拡大して描く。
+ * 水回りには排水管と勾配の落ちを描き、床下有効に入るかを見せる。
+ */
+function FloorSection({ S, A, changed, visible, onEdit }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [Wpx, setW] = useState(360);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    setW(el.clientWidth || 360);
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 360));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = S.h;
+  const on = (l: LayerId) => visible.has(l);
+  const fs = Wpx < 520 ? 10 : 12;
+  const st = (l: LayerId, color?: string) => ({
+    stroke: color ?? LAYER[l].color, strokeWidth: LAYER[l].w, strokeDasharray: LAYER[l].dash,
+    fill: 'none' as const, vectorEffect: 'non-scaling-stroke' as const,
+  });
+  const ng = new Set(A.filter((a) => a.lv === 'ng').map((a) => a.t));
+  const topMM = H.fl + 45, botMM = -40;
+  const sc = Math.min(2.4, 300 / (topMM - botMM));
+  const Hh = 20 + (topMM - botMM) * sc + 40;
+  const Y = (mm: number) => 20 + (topMM - mm) * sc;   // mm は SL からの高さ
+  const colW = (Wpx - 40) / 2;
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  const k = () => `f${i++}`;
+  const txt = (x: number, y: number, t: string, color: string, path?: string, anchor: 'start' | 'middle' | 'end' = 'start') => {
+    if (!on('moji') && !path) return;
+    const ch = path ? changed.has(path) : false;
+    out.push(<text key={k()} x={x} y={y} fontSize={fs} textAnchor={anchor} fill={ch ? MARK.changed : color} fontWeight={ch ? 500 : 400}
+      onClick={path ? () => onEdit(path) : undefined} style={{ cursor: path ? 'pointer' : undefined }}>{t}</text>);
+  };
+
+  const cols: [string, string, string, number][] = [['居室', H.floorRoom, 'h.floorRoom', 20], ['水回り', H.floorWet, 'h.floorWet', 20 + colW]];
+  for (const [lab, key, path, x0] of cols) {
+    const ft = S.floors?.[key];
+    const w = colW - 24;
+    const legBad = ng.has(`${lab}の置床（支持脚）`);
+    txt(x0, 14, `${lab}　${key}`, LAYER.moji.color, path);
+    // SL（スラブ）
+    if (on('kutai')) out.push(<line key={k()} x1={x0} y1={Y(0)} x2={x0 + w} y2={Y(0)} {...st('kutai')} />);
+    if (!ft) continue;
+    const thick = floorThick(ft);
+    const leg = H.fl - thick;
+    // 支持脚
+    if (on('yuka')) {
+      for (let px = 18; px < w; px += Math.max(40, w / 4)) {
+        out.push(<rect key={k()} x={x0 + px - 3} y={Y(leg)} width={6} height={Math.max(0, leg * sc)} {...st('yuka', legBad ? MARK.ng : undefined)} />);
+        out.push(<line key={k()} x1={x0 + px - 9} y1={Y(0)} x2={x0 + px + 9} y2={Y(0)} {...st('yuka')} />);
+      }
+    }
+    // 層（下から）
+    let z = leg;
+    for (const [nm, t] of ft.layers) {
+      if (on('yuka')) out.push(<rect key={k()} x={x0} y={Y(z + t)} width={w} height={Math.max(0.5, t * sc)} {...st('yuka')} />);
+      if (on('moji') && t * sc >= fs - 2) txt(x0 + 4, Y(z + t / 2) + 4, `${nm} ${fmt(t)}`, LAYER.yuka.color);
+      z += t;
+    }
+    // FL
+    if (on('kijun')) out.push(<line key={k()} x1={x0 - 6} y1={Y(H.fl)} x2={x0 + w + 6} y2={Y(H.fl)} {...st('kijun')} />);
+    // 寸法（右）
+    if (on('sunpo')) {
+      const xr = x0 + w + 4;
+      out.push(<line key={k()} x1={xr} y1={Y(0)} x2={xr} y2={Y(H.fl)} {...st('sunpo')} />);
+    }
+    txt(x0 + w, Y(H.fl) - 4, `FL＝SL+${fmt(H.fl)}`, LAYER.sunpo.color, 'h.fl', 'end');
+    txt(x0 + w / 2, Y(leg / 2) + 4, `脚${fmt(leg)}`, legBad ? MARK.ng : LAYER.yuka.color, undefined, 'middle');
+    txt(x0 + w / 2, Y(0) + fs + 6, `床${fmt(thick)}／脚${fmt(H.legMin)}〜${fmt(H.legMax)}`, LAYER.sunpo.color, 'h.legMin', 'middle');
+
+    // 排水（水回りだけ）
+    if (lab === '水回り') {
+      const bad = ng.has('排水の勾配');
+      const drop = H.drainRun > 0 ? H.drainRun / H.drainSlope : 0;
+      const r = H.drainOD / 2;
+      // 上流（器具側）は落ち分だけ高い。左＝上流、右＝立て管側
+      const yUp = r + 10 + drop, yDn = r + 10;
+      if (on('kigu')) {
+        const c = bad ? MARK.ng : LAYER.kigu.color;
+        out.push(<line key={k()} x1={x0 + 10} y1={Y(yUp + r)} x2={x0 + w - 10} y2={Y(yDn + r)} {...st('kigu', c)} />);
+        out.push(<line key={k()} x1={x0 + 10} y1={Y(yUp - r)} x2={x0 + w - 10} y2={Y(yDn - r)} {...st('kigu', c)} />);
+      }
+      txt(x0 + w / 2, Y(yUp + r) - 4, H.drainRun > 0 ? `排水φ${fmt(H.drainOD)} 1/${fmt(H.drainSlope)} 横引${fmt(H.drainRun)}` : '排水 横引き長さ未入力', bad ? MARK.ng : LAYER.kigu.color, 'h.drainRun', 'middle');
+    }
+  }
+  return (
+    <div ref={box} className="fig">
+      <svg width={Wpx} height={Hh} viewBox={`0 0 ${Wpx} ${Hh}`} role="img" aria-label="床断面">
         <rect x={0} y={0} width={Wpx} height={Hh} fill="#fff" />
         {out}
       </svg>

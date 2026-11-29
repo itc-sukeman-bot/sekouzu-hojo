@@ -51,14 +51,22 @@ export interface Heights {
   fridgeH: number; basin: number; mirrorBot: number; mirrorH: number;
   wcShelf: number; outlet: number;
   wcNorth: string;
+  /** 二重床：居室・水回りの床構成、支持脚の調整範囲、水回りの排水（外径・勾配1/n・横引き長さ。0＝未入力） */
+  floorRoom: string; floorWet: string; legMin: number; legMax: number;
+  drainOD: number; drainSlope: number; drainRun: number;
 }
 
 export interface WallType { n: string; t: number }
+
+/** 二重床（置床）の構成。SL から 支持脚 → 層（下から順）→ FL。支持脚の高さは FL から逆算する */
+export interface FloorType { n: string; layers: [string, number][] }
+export const floorThick = (f: FloorType) => f.layers.reduce((a, l) => a + l[1], 0);
 
 export interface Model {
   project: string;        // 例 '26-161 ピクセル新宿405号室'
   rules: { corridor: number; hoodMin: number; hoodMax: number; downlight: number; swH: [number, number] };
   walls: Record<string, WallType>;
+  floors: Record<string, FloorType>;
   chains: Record<'bottom' | 'top' | 'depth', Chain>;
   h: Heights;
   doors: Door[];
@@ -79,11 +87,20 @@ export const WALLS: Record<string, WallType> = {
   L50W: { n: 'LGS50＋PB二重両面', t: 94 },
 };
 
+export const FLOORS: Record<string, FloorType> = {
+  OF1: { n: '置床（PB20＋合板12）＋フローリング12', layers: [['パーティクルボード', 20], ['捨て貼り合板', 12], ['フローリング', 12]] },
+  OF2: { n: '置床（PB20＋合板12）＋CF1.8', layers: [['パーティクルボード', 20], ['捨て貼り合板', 12], ['クッションフロア', 1.8]] },
+  OF3: { n: '置床（PB20）＋フローリング12', layers: [['パーティクルボード', 20], ['フローリング', 12]] },
+  OF4: { n: '置床（PB20＋合板12）＋長尺シート2.5', layers: [['パーティクルボード', 20], ['捨て貼り合板', 12], ['長尺シート', 2.5]] },
+  OF5: { n: '置床（PB20＋合板12）＋タイル10', layers: [['パーティクルボード', 20], ['捨て貼り合板', 12], ['タイル（接着）', 10]] },
+};
+
 /** ピクセル新宿405（試作と同じ値） */
 export const PIXEL405: Model = {
   project: '26-161 ピクセル新宿405号室',
   rules: { corridor: 700, hoodMin: 800, hoodMax: 1000, downlight: 85, swH: [1100, 1200] },
   walls: WALLS,
+  floors: FLOORS,
   chains: {
     bottom: {
       name: '南側（下）', total: null, adj: 'room', segs: [
@@ -124,6 +141,8 @@ export const PIXEL405: Model = {
     counter: 850, hoodBot: 1740, hoodH: 200, shelf: 1850, shelfT: 24, sw: 1200, kitD: 500,
     fridgeH: 1850, basin: 750, mirrorBot: 1050, mirrorH: 508, wcShelf: 1700, outlet: 250,
     wcNorth: 'W45',
+    floorRoom: 'OF1', floorWet: 'OF2', legMin: 50, legMax: 200,
+    drainOD: 60, drainSlope: 50, drainRun: 0,
   },
   doors: [
     { id: 'wc', n: 'トイレ ヘムロック720', W: 610, H: 2000, mik: 70, hinge: '右', sw: '内開き', swSide: '左', wall: 'wcNorth', under: 'wet', elev: 'T' },
@@ -191,6 +210,8 @@ export function pathLabel(base: Model, path: string): string {
     beam: '梁下 SL+', counter: 'キッチン天端 FL', hoodBot: 'フード下端 FL', hoodH: 'フード高さ', shelf: '枕棚 FL',
     shelfT: '枕棚厚', sw: 'スイッチ FL', kitD: 'キッチン奥行 D', fridgeH: '冷蔵庫高さ', basin: '洗面天端 FL',
     mirrorBot: 'ミラー下端 FL', mirrorH: 'ミラー高さ', wcShelf: 'トイレ棚 FL', outlet: 'コンセント FL', wcNorth: 'トイレ北壁の構成',
+    floorRoom: '居室の床構成', floorWet: '水回りの床構成', legMin: '支持脚 最小', legMax: '支持脚 最大',
+    drainOD: '排水管 外径', drainSlope: '排水勾配 1/', drainRun: '排水 横引き長さ',
   };
   const D: Record<string, string> = { W: '枠外W', H: '枠外H', mik: '見込み', sw: '開き', hinge: '吊元', swSide: 'スイッチ側' };
   switch (p[0]) {

@@ -2,7 +2,7 @@
  * 寸法の解決と納まり判定。試作HTML（施工図補助 v1）の resolve() / checks() をそのまま移したもの。
  * 判定を足すときはテスト（tests/run.ts）の件数も直すこと。
  */
-import type { Model } from './model';
+import { floorThick, type Model } from './model';
 
 export type Level = 'ng' | 'wa' | 'ok';
 
@@ -89,6 +89,28 @@ export function checks(S: Model, R: Resolved): Check[] {
     `棚上端FL${f(st)}／梁下FL${f(beamFL)}（あき${f(beamFL - st)}）`,
     st < beamFL ? 'あき30mm未満。棚を下げるか梁下に合わせて納める' : `棚をFL${f(beamFL - H.shelfT - 10)}以下へ`, 'clo');
   add(H.fl <= H.flMax ? 'ok' : 'ng', '床高', `FL＝SL+${f(H.fl)}（最大SL+${f(H.flMax)}）`, '置き床の高さを見直す', 'room');
+
+  // 二重床：支持脚の高さ＝FL−床構成の厚み。調整範囲に入るか
+  for (const [lab, key, z] of [['居室', H.floorRoom, 'room'], ['水回り', H.floorWet, 'wash']] as const) {
+    const ft = S.floors?.[key];
+    if (!ft) continue;
+    const leg = H.fl - floorThick(ft);
+    const ok = leg >= H.legMin && leg <= H.legMax;
+    add(ok ? 'ok' : 'ng', `${lab}の置床（支持脚）`, `脚${f(leg)}mm＝FL${f(H.fl)}−床${f(floorThick(ft))}（調整${f(H.legMin)}〜${f(H.legMax)}）`,
+      ok ? '' : leg < H.legMin ? `FLを SL+${f(H.legMin + floorThick(ft))} 以上にするか、脚の短い型・直貼りに変える` : '脚の長い型に変えるか、FLを下げる', z);
+  }
+  // 水回りの排水：床下有効（支持脚の高さ）に 管の外径＋勾配の落ち＋10 が入るか
+  const wetFt = S.floors?.[H.floorWet];
+  if (wetFt) {
+    const under = H.fl - floorThick(wetFt);
+    if (!(H.drainRun > 0)) {
+      add('wa', '排水の勾配', `横引き長さが未入力（床下有効${f(under)}mm）`, '器具から立て管までの横引き長さを測って入れる', 'wash');
+    } else {
+      const need = H.drainOD + H.drainRun / H.drainSlope + 10;
+      add(need <= under ? 'ok' : 'ng', '排水の勾配', `必要${f(need)}＝管${f(H.drainOD)}＋落ち${f(H.drainRun / H.drainSlope)}＋10／床下有効${f(under)}`,
+        need <= under ? '' : `FLを SL+${f(need + floorThick(wetFt))} 以上に上げるか、横引きを短く（${f((under - H.drainOD - 10) * H.drainSlope)}以下）`, 'wash');
+    }
+  }
   add(H.sw >= RU.swH[0] && H.sw <= RU.swH[1] ? 'ok' : 'wa', 'スイッチ高さ', `FL${f(H.sw)}（目安${RU.swH.join('〜')}）`, '', 'room');
 
   for (const d of S.doors) {

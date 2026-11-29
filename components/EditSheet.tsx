@@ -20,6 +20,7 @@ interface Props {
 function choices(path: string, S: Model): { v: string; l: string }[] | null {
   const p = path.split('.');
   if (p[0] === 'wt' || path === 'h.wcNorth') return Object.entries(S.walls).map(([k, w]) => ({ v: k, l: `${k}　${w.n}（${w.t}）` }));
+  if (path === 'h.floorRoom' || path === 'h.floorWet') return Object.entries(S.floors).map(([k, f]) => ({ v: k, l: `${k}　${f.n}（${f.layers.reduce((a, l) => a + l[1], 0)}）` }));
   if (p[0] === 'adj') return S.chains[p[1] as keyof Model['chains']].segs.filter((s) => s.k === 'room').map((s) => ({ v: s.id, l: s.l }));
   if (p[0] === 'd' && p[2] === 'sw') return ['内開き', '外開き'].map((v) => ({ v, l: v }));
   if (p[0] === 'd' && (p[2] === 'hinge' || p[2] === 'swSide')) return ['左', '右'].map((v) => ({ v, l: v }));

@@ -183,6 +183,6 @@ function DrawingLoader({ store, siteId, drawingId, onBack }: { store: Store; sit
   if (err) return <div className="notice"><div className="noticebox"><p>{err}</p><button className="btn" onClick={onBack}>戻る</button></div></div>;
   if (!d) return <div className="notice"><div className="noticebox">読み込み中…</div></div>;
   // 古い図面データに無い項目は見本の値で補う（model_version を上げるまでのつなぎ）
-  const base: Model = { ...PIXEL405, ...d.model, h: { ...PIXEL405.h, ...d.model.h }, walls: { ...PIXEL405.walls, ...d.model.walls } };
+  const base: Model = { ...PIXEL405, ...d.model, h: { ...PIXEL405.h, ...d.model.h }, walls: { ...PIXEL405.walls, ...d.model.walls }, floors: { ...PIXEL405.floors, ...(d.model.floors ?? {}) } };
   return <DrawingApp store={store} siteId={siteId} drawingId={drawingId} base={base} title={d.title} readOnly={!canEdit} onBack={onBack} />;
 }
