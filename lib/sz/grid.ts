@@ -21,9 +21,11 @@ export interface Band {
   segs: BSeg[];
   sep?: { wt: string; segs: [string, string] };  // この帯の下（南側）の壁：区間 from〜to の範囲
 }
-export interface Room { id: string; n: string; ch: string; floor?: string; wet?: boolean; corridor?: boolean; noCeil?: boolean; cut?: number }  // cut＝足りないとき削る順（小さいほど先に削る）  // floor は床構成を持つ h のキー
+export interface Room { id: string; n: string; ch: string; floor?: string; wet?: boolean; corridor?: boolean; noCeil?: boolean; cut?: number;
+  fin?: { floor?: string; base?: string; wall?: string; ceil?: string } }   // 仕上表（床は floor の構成名を使う）  // cut＝足りないとき削る順（小さいほど先に削る）  // floor は床構成を持つ h のキー
 export interface BDoor {
   n: string; type: 'hinged' | 'sliding' | 'folding';
+  no?: string;                                   // 建具番号（無ければ D1, D2…）
   W: number; H: number;
   eff?: number;                                  // 有効開口（承認図の値）
   mik?: number;                                  // 枠見込み
@@ -46,7 +48,7 @@ export interface BUnit {
   tub?: { side: 'N' | 'S' | 'E' | 'W'; w: number };   // 浴槽（どの壁側に、幅）
   spec?: string[];
 }
-export interface BBeam { n: string; room: string; bottom: string; near?: number[] }   // near＝下を通る建具の番号
+export interface BBeam { n: string; room: string; bottom: string; near?: number[]; side?: 'N' | 'S' | 'E' | 'W'; w?: number }   // near＝下を通る建具。side・w＝平面に描く位置（部屋のどの端から幅いくつ）
 export interface ElevItem { layer: 'kigu' | 'tategu' | 'denki' | 'kutai'; label?: string; lp?: 'top' | 'mid' | 'bottom'; kind?: 'hinged' | 'sliding' | 'box'; x: number | string; w: number | string; y0: number | string; y1: number | string }
 export interface BElev {
   key: string; name: string; room: string;
@@ -78,6 +80,10 @@ export interface BandsModel {
   /** 図面から読めず仮に置いた値の path。実測が入ると外れる */
   tmp?: string[];
   /** 内寸計画の線ごとの値：図面の芯々・解体後の躯体内法・仕上げ代（躯体面→仕上げ面） */
+  /** 墨の基準：X0・Y0（西端・北端からの距離）と名前 */
+  datum?: { x: number; y: number; xName: string; yName: string };
+  /** 玄関（入口）の位置 */
+  entry?: { band: string; seg: string; side: 'N' | 'S' | 'E' | 'W' };
   frame?: Record<string, { core?: number | null; kutai?: number | null; finA?: number; finB?: number }>;
 }
 
@@ -530,3 +536,5 @@ export function choicesB(path: string, S: BandsModel): { v: string; l: string }[
 }
 
 export { WALLS, FLOORS };
+
+export const doorNo = (S: BandsModel, i: number) => S.doors[i]?.no ?? `D${i + 1}`;

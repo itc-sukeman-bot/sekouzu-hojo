@@ -19,12 +19,15 @@ export const WIN339: BandsModel = {
     '居室・廊下の床はフロアタイル直貼り、トイレ・洗面・洗濯だけ置床（見積「フリーフロアによる床上げ 4㎡」）。置床の構成は OF2 と仮定',
     '便器の大きさ W400×D710 は仮置き（INAX BC-110STU の図面で確認）',
     '洋室の奥行き 4,680 は図面左の寸法（2,100＋2,215＋365）。右の寸法 4,780 とは 100 違う',
+    '洋室入口側の梁の幅300は仮置き（図面に無い）。仕上表の巾木・水回りの壁は見積に無いので仮置き',
     'CH1,972 は図面の玄関付近の表記。扉の位置の天井高は実測で確認',
     '廊下の有効幅の基準 750 は一般値（事業主のルールがあれば差し替え）',
     '引戸は南半分が開口、北へ引き込むと仮定。UB折戸は浴室の南東（洗面室側）、浴槽は西側・幅700と仮定（承認図で確認）',
   ],
   // 図面から読めず仮に置いた値（実測が入ると外れる）。これを使った NG は「NG（仮）」で、発注ではなく実測が先
   tmp: ['h.slab', 'h.fl', 'h.chCor', 'h.chSan', 'h.floorWet', 'mh.b4', 'm.b2.col', 'fx.2.W', 'fx.2.D'],
+  datum: { x: 1885, y: 0, xName: 'X0＝廊下の西の仕上げ面（キッチン｜廊下）', yName: 'Y0＝北の仕上げ面（玄関側）' },
+  entry: { band: 'b1', seg: 'cor', side: 'N' },
   rules: { corridor: 750, downlight: 85, swH: [1100, 1200], closeTol: 20 },
   walls: WALLS,
   floors: {
@@ -72,12 +75,12 @@ export const WIN339: BandsModel = {
   ],
   totals: { y: 8825, note: '図面右の寸法 4,045＋4,780。左の寸法の合計は 8,425 で、右とも 400 違う' },
   rooms: [
-    { id: 'kit', n: 'キッチン', ch: 'chCor', floor: 'floorRoom', cut: 6 },
-    { id: 'cor', n: '廊下', ch: 'chCor', floor: 'floorRoom', corridor: true, cut: 5 },
-    { id: 'ub', n: '浴室', ch: 'chCor', noCeil: true },
-    { id: 'san', n: 'トイレ・洗面・洗濯', ch: 'chSan', floor: 'floorWet', wet: true, cut: 7 },
-    { id: 'clo', n: 'クローゼット', ch: 'chClo', cut: 1 },
-    { id: 'room', n: '洋室（直天井）', ch: 'chRoom', floor: 'floorRoom', noCeil: true, cut: 2 },
+    { id: 'kit', n: 'キッチン', ch: 'chCor', floor: 'floorRoom', cut: 6, fin: { base: 'ソフト巾木 H60', wall: 'クロス／コンロ・シンク前はタイル', ceil: 'クロス' } },
+    { id: 'cor', n: '廊下', ch: 'chCor', floor: 'floorRoom', corridor: true, cut: 5, fin: { base: 'ソフト巾木 H60', wall: 'クロス', ceil: 'クロス' } },
+    { id: 'ub', n: '浴室', ch: 'chCor', noCeil: true, fin: { floor: 'UB（FRP 鏡面柄 N86）', wall: 'UB アクセントパネル HT541・ベース LE301', ceil: 'UB 化粧鋼板 UE103' } },
+    { id: 'san', n: 'トイレ・洗面・洗濯', ch: 'chSan', floor: 'floorWet', wet: true, cut: 7, fin: { base: 'ソフト巾木 H60', wall: 'クロス（耐水）', ceil: 'クロス' } },
+    { id: 'clo', n: 'クローゼット', ch: 'chClo', cut: 1, fin: { floor: '洋室と同じ', wall: 'クロス', ceil: 'クロス' } },
+    { id: 'room', n: '洋室（直天井）', ch: 'chRoom', floor: 'floorRoom', noCeil: true, cut: 2, fin: { base: 'ソフト巾木 H60', wall: 'クロス', ceil: 'クロス（直天井）' } },
   ],
   h: {
     slab: 2694, fl: 150,
@@ -137,8 +140,8 @@ export const WIN339: BandsModel = {
         '水栓 BF-WM147TX-PU（壁付サーモ クロマーレS）／シャワー BF-SL6BG(1.6)-PU/FW1', '換気 UFD-120A（2室換気）／照明 LDA-C1-2A／タオル掛け TB-400E-K', '給水・給湯 Rc1/2 めねじ止め／排水 塩ビ管 VP50／鏡 300×600 追加（承認図に手書き）'] },
   ],
   beams: [
-    { n: '洋室 入口側の梁', room: 'room', bottom: 'beamDoor', near: [0] },
-    { n: '洋室 窓側の下がり天井', room: 'room', bottom: 'beamWin' },
+    { n: '洋室 入口側の梁', room: 'room', bottom: 'beamDoor', near: [0], side: 'N', w: 300 },
+    { n: '洋室 窓側の下がり天井', room: 'room', bottom: 'beamWin', side: 'S', w: 365 },
   ],
   specs: [
     { room: '洋室', items: ['床 フロアタイル（見積：基本料金 27㎡）', '壁・天井 クロス張替え／照明 ライティングレール1本交換', 'エアコン 10畳用（日立 RAS-KJ28系 同等）・ダクトカバー・電源', 'オープンクローゼット 2か所（ハンガーパイプ・集成材棚板）', '火災報知器・分電盤交換（見積）'] },

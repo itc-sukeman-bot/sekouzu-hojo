@@ -8,7 +8,7 @@
  * 区間の数字・帯の奥行き（左）・壁・建具・器具・注記をタップすると onEdit(path)。
  */
 import { useState } from 'react';
-import { fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
+import { doorNo, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
@@ -30,7 +30,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
   const [zoom, setZoom] = useState(1);
   const g = geoB(S);
   const Wz = W * zoom;
-  const m = { l: 54, r: 16, t: 16, b: 16 };
+  const m = { l: 66, r: 46, t: 40, b: 16 };
   const sc = (Wz - m.l - m.r) / g.W;
   const Hh = m.t + g.Hy * sc + m.b;
   const X = (x: number) => m.l + x * sc;
@@ -123,8 +123,8 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
     const short = x.shape === 'kitchen' ? 'キッチン' : x.shape === 'toilet' ? '便器' : x.shape === 'washer' ? '洗濯パン' : x.shape === 'basin' ? '洗面' : x.n.split(' ')[0];
     const size = `W${fmt(x.W)}×D${fmt(x.D)}`;
     if (x.shape === 'kitchen' && wy > wx) {
-      txt(X(x0 + wx / 2) - 2, Y(y0 + wy * 0.7), `${short}　${size}`, col, { size: fsS, rot: true });
-      txt(X(x0 + wx / 2) + fsS, Y(y0 + wy * 0.7), '下段：冷蔵庫', CH, { size: fsS - 1, rot: true, layer: 'chuki' });
+      txt(X(x0 + wx) - fsS - 6, Y(y0 + wy * 0.62), `${short}　${size}`, col, { size: fsS, rot: true });
+      txt(X(x0 + wx) - 4, Y(y0 + wy * 0.62), '下段：冷蔵庫', CH, { size: fsS - 1, rot: true, layer: 'chuki' });
     } else {
       txt(X(x0 + wx / 2), Y(y0 + wy) - 3 - fsS, short, col, { size: fsS });
       txt(X(x0 + wx / 2), Y(y0 + wy) - 3, size, CH, { size: fsS - 1, layer: 'chuki', path: `fx.${fi}.W` });
@@ -165,7 +165,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
   S.doors.forEach((d, di) => {
     if (!on('tategu')) return;
     const bad = ngT.some((t) => t.startsWith(d.n));
-    drawDoor(out, txt, g, d, di, { X, Y, L, st, k, c: bad ? MARK.ng : undefined, tap, fsS });
+    drawDoor(out, txt, g, d, di, { X, Y, L, st, k, c: bad ? MARK.ng : undefined, tap, fsS, no: doorNo(S, di) });
   });
 
   // ── 部屋名・面積・天井高・床
@@ -213,6 +213,72 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
     txt(xl - 6, Y(g.Hy) + 12, `計${fmt(g.Hy)}`, LAYER.sunpo.color, { size: fsS, anchor: 'end', layer: 'sunpo' });
   }
 
+  // ── 梁・下がり天井（破線、躯体レイヤー）
+  if (on('kutai')) for (const bm of S.beams) {
+    const gr = g.room[bm.room];
+    if (!gr || !bm.side || !bm.w) continue;
+    const r = bm.side === 'N' ? [gr.x0, gr.y0, gr.x1 - gr.x0, bm.w] : bm.side === 'S' ? [gr.x0, gr.y1 - bm.w, gr.x1 - gr.x0, bm.w]
+      : bm.side === 'W' ? [gr.x0, gr.y0, bm.w, gr.y1 - gr.y0] : [gr.x1 - bm.w, gr.y0, bm.w, gr.y1 - gr.y0];
+    out.push(<rect key={k()} x={X(r[0])} y={Y(r[1])} width={L(r[2])} height={L(r[3])} {...st('kutai', undefined, '6 3')} />);
+    const p = `h.${bm.bottom}`;
+    txt(X(r[0] + r[2]) - 3, Y(r[1] + r[3] / 2) + 3, `${bm.n.replace(/^洋室 /, '')} 下端FL${fmt(hv(S, bm.bottom))}${S.tmp?.includes(p) ? '※仮' : ''}`, changed.has(p) ? MARK.changed : LAYER.kutai.color, { size: fsS - 1, anchor: 'end', path: p, layer: 'kutai' });
+  }
+
+  // ── 玄関（入口）
+  if (S.entry && on('moji')) {
+    const gb = g.band[S.entry.band], sx = gb?.seg[S.entry.seg];
+    if (sx) {
+      const cx = (sx.x0 + sx.x1) / 2, yE = S.entry.side === 'N' ? gb.y0 : gb.y1, dir = S.entry.side === 'N' ? 1 : -1;
+      const y0 = Y(yE) - dir * 20, y1 = Y(yE) + dir * 4;
+      top.push(<line key={k()} x1={X(cx)} y1={y0} x2={X(cx)} y2={y1} stroke={LAYER.moji.color} strokeWidth={0.8} />);
+      top.push(<polyline key={k()} points={`${X(cx) - 4},${y1 - dir * 6} ${X(cx)},${y1} ${X(cx) + 4},${y1 - dir * 6}`} fill="none" stroke={LAYER.moji.color} strokeWidth={0.8} />);
+      txt(X(cx) + 8, Y(yE) - dir * 10, '玄関・入口', LAYER.moji.color, { size: fsS, anchor: 'start', bold: true });
+    }
+  }
+
+  // ── 基準墨（X0・Y0）と累積寸法（上：X0から、右：Y0から）
+  const dt = S.datum ?? { x: 0, y: 0, xName: 'X0＝西端', yName: 'Y0＝北端' };
+  if (on('kijun')) {
+    out.push(<line key={k()} x1={X(dt.x)} y1={Y(0) - 26} x2={X(dt.x)} y2={Y(g.Hy) + 8} {...st('kijun')} strokeWidth={0.8} />);
+    out.push(<line key={k()} x1={X(0) - 8} y1={Y(dt.y)} x2={X(g.W) + 40} y2={Y(dt.y)} {...st('kijun')} strokeWidth={0.8} />);
+    top.push(<text key={k()} x={X(dt.x) + 3} y={Y(0) - 30} fontSize={fsS} fill="#777" fontWeight={500}>X0</text>);
+    top.push(<text key={k()} x={X(g.W) + 42} y={Y(dt.y) - 2} fontSize={fsS} fill="#777" fontWeight={500} textAnchor="end">Y0</text>);
+  }
+  if (on('sunpo')) {
+    // 上：仕上げ面の位置をすべて集め、X0 からの距離を縦書きで
+    const xs = new Set<number>();
+    for (const b of S.bands) for (const sg of Object.values(g.band[b.id].seg)) { xs.add(Math.round(sg.x0 * 10) / 10); xs.add(Math.round(sg.x1 * 10) / 10); }
+    const ty = Y(0) - 6;
+    let lastX = -Infinity;
+    for (const x of [...xs].sort((a, b) => a - b)) {
+      out.push(<line key={k()} x1={X(x)} y1={ty} x2={X(x)} y2={ty + 4} {...st('sunpo')} />);
+      const px = Math.max(X(x) + 3, lastX + fsS);
+      lastX = px;
+      top.push(<text key={k()} x={px} y={ty - 1} fontSize={fsS - 1} fill={x === dt.x ? '#777' : LAYER.sunpo.color} transform={`rotate(-90 ${px} ${ty - 1})`}>{x === dt.x ? '0' : fmt(x - dt.x)}</text>);
+    }
+    // 右：帯と壁の境目、Y0 からの距離
+    const ys: number[] = [0];
+    for (const b of S.bands) { ys.push(g.band[b.id].y1); if (g.sep[b.id]) ys.push(g.sep[b.id].y1); }
+    const rx = X(g.W) + 6;
+    out.push(<line key={k()} x1={rx} y1={Y(0)} x2={rx} y2={Y(g.Hy)} {...st('sunpo')} />);
+    let lastY = -Infinity;
+    for (const y of ys) {
+      out.push(<line key={k()} x1={rx - 3} y1={Y(y)} x2={rx + 3} y2={Y(y)} {...st('sunpo')} />);
+      const py = Math.max(Y(y) + 3, lastY + fsS);
+      lastY = py;
+      top.push(<text key={k()} x={rx + 4} y={py} fontSize={fsS - 1} fill={LAYER.sunpo.color}>{fmt(y - dt.y)}</text>);
+    }
+  }
+
+  // ── 方位（北が上）
+  top.push(
+    <g key={k()} aria-label="方位 北">
+      <circle cx={X(g.W) + 26} cy={16} r={9} fill="#fff" stroke="#555" strokeWidth={0.6} />
+      <polygon points={`${X(g.W) + 26},${7} ${X(g.W) + 22},${20} ${X(g.W) + 26},${17} ${X(g.W) + 30},${20}`} fill="#555" />
+      <text x={X(g.W) + 37} y={12} fontSize={9} fill="#555">N</text>
+    </g>,
+  );
+
   // ── 展開方向マーク
   if (on('moji')) {
     const per: Record<string, number> = {};
@@ -223,6 +289,8 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
       const mx = gr.x0 + Math.min(300, (gr.x1 - gr.x0) * 0.25) + (n - 1) * 280, my = gr.y1 - Math.min(300, (gr.y1 - gr.y0) * 0.22);
       top.push(
         <g key={k()} onClick={() => onElev(e.key)} style={{ cursor: 'pointer' }}>
+          {(() => { const dir = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[e.look ?? 'N']; const cx = X(mx), cy = Y(my);
+            return <polygon points={`${cx + dir[0] * 14},${cy + dir[1] * 14} ${cx - dir[1] * 7},${cy + dir[0] * 7} ${cx + dir[1] * 7},${cy - dir[0] * 7}`} fill={LAYER.moji.color} />; })()}
           <circle cx={X(mx)} cy={Y(my)} r={8} fill="#fff" stroke={LAYER.moji.color} strokeWidth={0.5} />
           <text x={X(mx)} y={Y(my) + 3.5} fontSize={10} textAnchor="middle" fill={LAYER.moji.color}>{e.key}</text>
         </g>,
@@ -301,12 +369,12 @@ function drawFix(out: React.ReactNode[], x: BFix, x0: number, y0: number, wx: nu
 
 /** 建具：開き戸・引戸・折戸 */
 function drawDoor(out: React.ReactNode[], txt: Txt, g: Geo, d: BDoor, di: number,
-  o: Ctx & { tap: (p: string) => Record<string, unknown>; fsS: number }) {
+  o: Ctx & { tap: (p: string) => Record<string, unknown>; fsS: number; no: string }) {
   const { X, Y, L, st, k, c } = o;
   const col = c ?? LAYER.tategu.color;
   const CH = c ?? LAYER.chuki.color;
   const mik = d.mik ?? 90;
-  const name = d.n.split('（')[0].replace(/ W\d+$/, '');
+  const name = `${o.no} ${d.n.split('（')[0].replace(/ W\d+$/, '')}`;
   const spec = d.unit ? `W${fmt(d.W)}` : `W${fmt(d.W)}×H${fmt(d.H)}${d.eff ? ` 有効${fmt(d.eff)}` : ''}`;
   const lp = o.tap(`d.${di}.W`);
 

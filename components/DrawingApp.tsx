@@ -16,6 +16,7 @@ import ElevBands, { elevListB } from './ElevBands';
 import EditSheet from './EditSheet';
 import MeetingPanel from './MeetingPanel';
 import PlanLines from './PlanLines';
+import { DoorTable, FinishTable, TitleBlock } from './SheetInfo';
 
 type Tab = 'plan' | 'elev' | 'naisun' | 'list' | 'meet';
 
@@ -208,6 +209,13 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
           <>
             {st.v1 ? <PlanView S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
             {st.v2 ? <PlanBands S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
+            {st.v2 ? (
+              <>
+                <TitleBlock S={st.v2.S} sheet="平面図" />
+                <h3 className="sh">建具表</h3><DoorTable S={st.v2.S} />
+                <h3 className="sh">仕上表</h3><FinishTable S={st.v2.S} />
+              </>
+            ) : null}
             <p className="hint">寸法の数字・壁をタップすると実測を入れられます。記号の丸をタップするとその面の展開図へ。橙＝実測で変えた所、赤＝NG、※仮＝図面から読めず仮に置いた値。</p>
           </>
         ) : null}
@@ -218,6 +226,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
             </div>
             {st.v1 ? <ElevView elevKey={elev} S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
             {st.v2 ? <ElevBands elevKey={elev} S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
+            {st.v2 ? <TitleBlock S={st.v2.S} sheet={`展開図 ${elevs.find((x) => x.key === elev)?.name ?? ''}`} /> : null}
             <p className="hint">右の高さ・下の幅の数字をタップすると実測を入れられます。平面と同じ値なので、ここで変えると平面と判定も変わります。</p>
           </>
         ) : null}
@@ -250,6 +259,8 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
             <table><tbody>{Object.entries((st.v1?.S ?? st.v2!.S).walls).map(([k, w]) => <tr key={k}><td>{k}</td><td>{w.n}</td><td className="r num">{w.t}</td></tr>)}</tbody></table>
             {st.v2 ? (
               <>
+                <h3>建具表</h3><DoorTable S={st.v2.S} />
+                <h3>仕上表</h3><FinishTable S={st.v2.S} />
                 <h3>仕様・品番（承認図・見積から）</h3>
                 <div className="specs">
                   {[...st.v2.S.doors, ...st.v2.S.units, ...st.v2.S.fix].filter((x) => x.spec?.length).map((x) => (

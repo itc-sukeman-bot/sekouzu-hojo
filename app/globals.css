@@ -151,3 +151,19 @@ input.big{font-size:22px;padding:10px 12px}
 .steps ol{margin:3px 0 5px 18px;padding:0}
 .steps .mini{min-height:40px}
 .bar button,.sum button{min-height:40px}
+/* 表題・凡例・建具表・仕上表 */
+.tblock{border:1px solid var(--line);border-radius:6px;background:var(--surface);margin:6px 0;font-size:11px;line-height:1.5}
+.tb1{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 8px;border-bottom:1px solid var(--line-soft)}
+.tb1 b{font-size:12px}
+.tb1 span{color:#555}
+.tb2{padding:4px 8px;color:#333}
+.legend{display:flex;flex-wrap:wrap;gap:2px 12px;padding:4px 8px 6px;color:#444}
+.legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px}
+h3.sh{font-size:12px;margin:8px 0 3px}
+.dt{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;background:var(--surface)}
+.dt th{font-size:10px;font-weight:500;color:#777;text-align:left;border-bottom:1px solid #ddd;padding:2px 4px}
+.dt td{padding:3px 4px;border-bottom:1px solid #eee;vertical-align:top;overflow-wrap:anywhere}
+.dt td .sub{display:block;font-size:10px;color:#777}
+.dt td.no{font-weight:600}
+.layers .lay,.seg button,.zoom button,.tabs button{min-height:40px}
