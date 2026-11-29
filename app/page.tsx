@@ -90,7 +90,8 @@ function SiteList({ store, me, onSignOut, onOpen }: { store: Store; me: string; 
       </header>
       <main className="panel">
         <input className="search" placeholder="現場名・案件番号で探す" value={q} onChange={(e) => setQ(e.target.value)} aria-label="現場を探す" />
-        {err ? <div className="errbar">{err}<br />編集メンバー（gk_staff）に入っているか確認してください。</div> : null}
+        {err ? <div className="errbar">{err}</div> : null}
+        {sites && !sites.length && !err ? <p className="hint">見られる現場がありません。工程表の編集メンバーか、施工図補助のメンバーに入っているか確認してください。</p> : null}
         {sites === null && !err ? <p className="hint">読み込み中…</p> : null}
         <ul className="sites">
           {shown.map((s) => (

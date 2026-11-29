@@ -63,8 +63,8 @@ export function supabaseStore(sb: SupabaseClient): Store {
   };
   return {
     async listSites() {
-      const sites = must(await sb.from('gk_sites').select('id,name,site_code,sort_order,created_at')
-        .is('archived_at', null).order('created_at', { ascending: false })) as { id: string; name: string; site_code: string }[];
+      // 現場は関数 sz_sites() で読む（施工図補助メンバーは gk_sites を直接は読めない。必要な列だけ返す）
+      const sites = must(await sb.rpc('sz_sites')) as { id: string; name: string; site_code: string }[];
       const ds = must(await sb.from('sz_drawings').select('site_id')) as { site_id: string }[];
       const n = new Map<string, number>();
       ds.forEach((d) => n.set(d.site_id, (n.get(d.site_id) ?? 0) + 1));
@@ -72,8 +72,9 @@ export function supabaseStore(sb: SupabaseClient): Store {
         .sort((a, b) => b.drawings - a.drawings);
     },
     async siteName(siteId) {
-      const r = must(await sb.from('gk_sites').select('name,site_code').eq('id', siteId).single()) as { name: string; site_code: string };
-      return r;
+      const r = must(await sb.rpc('sz_site', { p_site_id: siteId })) as { name: string; site_code: string }[];
+      if (!r.length) throw new Error('現場が見つかりません');
+      return r[0];
     },
     async listDrawings(siteId) {
       return must(await sb.from('sz_drawings').select('id,site_id,title,status,updated_at,model')
@@ -108,8 +109,8 @@ export function supabaseStore(sb: SupabaseClient): Store {
       return r.id;
     },
     async siteTrades(siteId) {
-      const r = must(await sb.from('gk_sites').select('koutei_data').eq('id', siteId).single()) as { koutei_data: { lanes?: { trade: string }[] } | null };
-      return (r.koutei_data?.lanes ?? []).map((l) => l.trade).filter(Boolean);
+      const r = must(await sb.rpc('sz_site_trades', { p_site_id: siteId })) as string[] | null;
+      return (r ?? []).filter(Boolean);
     },
     async canEdit(siteId) {
       const { data, error } = await sb.rpc('sz_can_edit', { p_site_id: siteId });

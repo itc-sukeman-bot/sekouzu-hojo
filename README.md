@@ -39,7 +39,9 @@ npm run dev
 - **値の持ち主は1か所**。幅は寸法チェーン、高さは h。展開図専用の値は作らない
 - **実測は上書きしない**。sz_measurements に1行ずつ足し、同じ path の最新（取り消されていない）を使う。
   値が両方空の行は「図面どおりに戻す」
-- 権限は工程表と同じ：現場の作成者と編集メンバー（gk_staff）は編集、共有先は閲覧のみ
+- 権限：現場の作成者・工程表の編集メンバー（gk_staff）・**施工図補助メンバー（sz_staff）**は編集、共有先は閲覧のみ。
+  sz_staff は工程表の権限を持たないので、現場は関数 `sz_sites()` / `sz_site()` / `sz_site_trades()` で必要な列だけ読む。
+  メンバーを足すのは工程表の編集メンバー（`insert into sz_staff(email) values ('…')`）
 - 見積とは **gk_sites.site_code ＝ mts_estimates.doc_no**（案件番号）でつながる。
   mts_estimates.site_id は itc管理側のIDなので gk_sites.id とは別物
 - 工程表へ送ると gk_sites.koutei_data の業種行に1日分の工程を足す（RPC `sz_send_to_koutei`）。
