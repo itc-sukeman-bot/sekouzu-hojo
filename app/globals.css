@@ -118,3 +118,36 @@ input.big{font-size:22px;padding:10px 12px}
 .specs>div{background:var(--surface);border:1px solid var(--line-soft);border-radius:6px;padding:7px 10px;font-size:12px}
 .specs b{font-weight:500;font-size:13px}
 .specs ul{margin:3px 0 0;padding-left:16px;color:var(--ink-dim)}
+/* 判定（仮） */
+.al.prov{border-left-style:dashed}
+.al.prov b{opacity:.85}
+.sum .link{margin-left:auto}
+/* 内寸計画 */
+.plan{padding:0 0 12px}
+.plan .hint{margin:4px 0 8px}
+.pl{border:1px solid var(--line,#ddd);border-radius:6px;padding:6px 8px;margin:0 0 8px;background:var(--surface,#fff)}
+.plh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
+.plh .st{font-size:12px;font-weight:500}
+.plh .st.ok{color:var(--ok)} .plh .st.wa{color:var(--wa)} .plh .st.ng{color:var(--ng)}
+.pins{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:5px 0}
+.pin{display:flex;flex-direction:column;align-items:flex-start;border:1px solid var(--line,#ddd);border-radius:5px;padding:3px 6px;min-height:40px;background:#fff;cursor:pointer;text-align:left}
+.pin span{font-size:10px;color:#666;line-height:1.2}
+.pin b{font-size:14px;font-weight:600}
+.pin.none b{color:#b0b0b0}
+.pin.chg b{color:#e08a00}
+.plth{font-size:11px;color:#444;line-height:1.5;margin:2px 0 4px}
+.pt{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+.pt th{font-size:10px;font-weight:500;color:#777;text-align:left;border-bottom:1px solid #e3e3e3;padding:2px 3px}
+.pt th.r,.pt td.r{text-align:right}
+.pt td{padding:3px;border-bottom:1px solid #f0f0f0;vertical-align:top;cursor:pointer}
+.pt td .lb{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt td .why{display:block;font-size:10px;color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt tr.fixed td{color:#999}
+.pt td.chg{color:#e08a00;font-weight:600}
+.pt td.bad{color:var(--ng);font-weight:600}
+.pt td.pri{font-size:10px;color:#666}
+.pt tfoot td{font-weight:600;border-top:1px solid #ddd;cursor:default}
+.steps{margin-top:6px;font-size:12px;background:#fff8ec;border-radius:5px;padding:5px 8px}
+.steps ol{margin:3px 0 5px 18px;padding:0}
+.steps .mini{min-height:40px}
+.bar button,.sum button{min-height:40px}

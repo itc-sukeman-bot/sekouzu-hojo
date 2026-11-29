@@ -12,6 +12,7 @@ export interface Check {
   val: string;      // 値
   fix: string;      // 直す案（OKなら空）
   zone: string;     // 図で赤くする区画
+  prov?: boolean;   // 仮置きの値を使った判定（実測が先）
 }
 
 export interface Resolved {
@@ -140,4 +141,4 @@ export function checks(S: Model, R: Resolved): Check[] {
   return A;
 }
 
-export const levelName = (lv: Level) => (lv === 'ng' ? 'NG' : lv === 'wa' ? '要確認' : 'OK');
+export const levelName = (lv: Level, prov?: boolean) => (lv === 'ng' ? (prov ? 'NG（仮）' : 'NG') : lv === 'wa' ? '要確認' : prov ? 'OK（仮）' : 'OK');

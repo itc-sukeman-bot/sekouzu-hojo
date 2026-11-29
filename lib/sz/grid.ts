@@ -14,13 +14,14 @@ import { floorThick, FLOORS, WALLS, type FloorType, type Overrides, type WallTyp
 import type { Check, Level } from './checks';
 import { fmt } from './checks';
 
-export interface BSeg { id: string; l: string; p: number; k: 'room' | 'wall' | 'fix'; room?: string; wt?: string }
+export interface BSeg { id: string; l: string; p: number; k: 'room' | 'wall' | 'fix'; room?: string; wt?: string; min?: number; minWhy?: string }
 export interface Band {
   id: string; name: string; d: number;          // 奥行き（南北）
+  min?: number; minWhy?: string;                // 奥行きの最小（器具などから出ない理由があるとき）
   segs: BSeg[];
   sep?: { wt: string; segs: [string, string] };  // この帯の下（南側）の壁：区間 from〜to の範囲
 }
-export interface Room { id: string; n: string; ch: string; floor?: string; wet?: boolean; corridor?: boolean; noCeil?: boolean }  // floor は床構成を持つ h のキー
+export interface Room { id: string; n: string; ch: string; floor?: string; wet?: boolean; corridor?: boolean; noCeil?: boolean; cut?: number }  // cut＝足りないとき削る順（小さいほど先に削る）  // floor は床構成を持つ h のキー
 export interface BDoor {
   n: string; type: 'hinged' | 'sliding' | 'folding';
   W: number; H: number;
@@ -50,6 +51,7 @@ export interface ElevItem { layer: 'kigu' | 'tategu' | 'denki' | 'kutai'; label?
 export interface BElev {
   key: string; name: string; room: string;
   width: { band: string; seg?: string } ;        // seg あり＝区間の幅、なし＝帯の奥行き
+  look?: 'N' | 'S' | 'E' | 'W';                  // 部屋に立って見る向き（無ければ北向き）（左右はここから決まる）
   items: ElevItem[];
 }
 
@@ -64,7 +66,7 @@ export interface BandsModel {
   bands: Band[];
   totals: { x?: number; y?: number; note?: string };   // 図面の全体寸法（帯の合計との食い違いを見る）
   rooms: Room[];
-  h: Record<string, number | string>;
+  h: Record<string, number | string | null>;    // null＝未入力
   hl: Record<string, string>;                    // h の日本語名
   doors: BDoor[];
   fix: BFix[];
@@ -73,6 +75,10 @@ export interface BandsModel {
   elevs: BElev[];
   /** 見積・仕様書から拾った、図に描かない仕様（部屋ごと） */
   specs?: { room: string; items: string[] }[];
+  /** 図面から読めず仮に置いた値の path。実測が入ると外れる */
+  tmp?: string[];
+  /** 内寸計画の線ごとの値：図面の芯々・解体後の躯体内法・仕上げ代（躯体面→仕上げ面） */
+  frame?: Record<string, { core?: number | null; kutai?: number | null; finA?: number; finB?: number }>;
 }
 
 const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
@@ -91,8 +97,12 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
       case 'd': { const d = S.doors[+p[1]] as unknown as Record<string, unknown>; if (d) d[p[2]] = typeof d[p[2]] === 'string' ? String(v) : Number(v); break; }
       case 'fx': { const f = S.fix[+p[1]] as unknown as Record<string, unknown>; if (f) f[p[2]] = Number(v); break; }
       case 'u': { const u = S.units[+p[1]] as unknown as Record<string, unknown>; if (u) u[p[2]] = typeof u[p[2]] === 'string' ? String(v) : Number(v); break; }
+      case 'k': { S.frame ??= {}; const f = (S.frame[p[1]] ??= {}) as Record<string, number>; f[p[2]] = Number(v); break; }
     }
   }
+  // 仮置き：図面データの tmp と、入れていない仕上げ代。実測が入った所は外す
+  const fins = frameLines(S).flatMap((l) => [`k.${l}.finA`, `k.${l}.finB`]);
+  S.tmp = [...new Set([...(S.tmp ?? []), ...fins])].filter((x) => !(x in ov));
   return S;
 }
 
@@ -108,9 +118,18 @@ export function planValueB(base: BandsModel, path: string): number | string | nu
     case 'd': return ((base.doors[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'fx': return ((base.fix[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'u': return ((base.units[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
+    case 'k': {
+      const f = base.frame?.[p[1]] ?? {};
+      if (p[2] === 'finA' || p[2] === 'finB') return f[p[2]] ?? (base.h.fin as number) ?? 50;
+      return (f as Record<string, number | null | undefined>)[p[2]] ?? null;
+    }
   }
   return null;
 }
+
+/** 内寸計画の線：東西は帯ごと（x-帯id）、南北は1本（y） */
+export const frameLines = (S: BandsModel) => [...S.bands.map((b) => `x-${b.id}`), 'y'];
+export const frameName = (S: BandsModel, id: string) => (id === 'y' ? '南北（北の躯体〜南の躯体）' : `東西・${S.bands.find((b) => `x-${b.id}` === id)?.name ?? id}`);
 
 export function pathLabelB(base: BandsModel, path: string): string {
   const p = path.split('.');
@@ -127,6 +146,11 @@ export function pathLabelB(base: BandsModel, path: string): string {
     case 'd': return `${base.doors[+p[1]]?.n ?? '建具'} ${D[p[2]] ?? p[2]}`;
     case 'fx': return `${base.fix[+p[1]]?.n ?? '器具'} ${F[p[2]] ?? p[2]}`;
     case 'u': return `${base.units[+p[1]]?.n ?? 'ユニット'} ${U[p[2]] ?? p[2]}`;
+    case 'k': {
+      const end = p[1] === 'y' ? { finA: '北', finB: '南' } : { finA: '西', finB: '東' };
+      const K: Record<string, string> = { core: '図面の芯々', kutai: '解体後の躯体内法（躯体面〜躯体面）', finA: `仕上げ代 ${end.finA}（躯体面→仕上げ面）`, finB: `仕上げ代 ${end.finB}（躯体面→仕上げ面）` };
+      return `${frameName(base, p[1])}・${K[p[2]] ?? p[2]}`;
+    }
   }
   return path;
 }
@@ -215,14 +239,24 @@ function roomMinWidth(S: BandsModel, g: Geo, room: string): number {
 
 export function checksB(S: BandsModel): Check[] {
   const A: Check[] = [];
-  const add = (lv: Level, t: string, val: string, fix: string, zone: string) => A.push({ lv, t, val, fix, zone });
+  const tmp = new Set(S.tmp ?? []);
+  /** deps＝判定に使った値の path。仮置きが混じれば「NG（仮）」にして、発注ではなく実測を先に書く */
+  const add = (lv: Level, t: string, val: string, fix: string, zone: string, deps: string[] = []) => {
+    const pv = deps.filter((d) => tmp.has(d));
+    if (pv.length) {
+      const names = [...new Set(pv.map((d) => pathLabelB(S, d)))].join('、');
+      A.push({ lv, t, val, fix: lv === 'ok' ? `仮の値でOK。実測で確かめる：${names}` : `仮の値での判定。発注・加工はまだしない。先に実測：${names}`, zone, prov: true });
+    } else A.push({ lv, t, val, fix, zone });
+  };
   const g = geoB(S);
   const f = fmt;
   const H = S.h;
   const RU = S.rules;
   const room = (id: string) => S.rooms.find((r) => r.id === id);
   const ch = (id: string) => hv(S, room(id)?.ch ?? 'chRoom');
+  const chP = (id: string) => refPath(room(id)?.ch ?? 'chRoom') ?? '';
   const slab = Number(H.slab), fl = Number(H.fl);
+  const segP = (b: Band, s: BSeg) => (s.k === 'wall' ? `wt.${b.id}.${s.id}` : `m.${b.id}.${s.id}`);
 
   // 1. 図面の寸法がそろっているか（帯ごとの幅、縦の合計）
   const sums = S.bands.map((b) => ({ b, sum: g.band[b.id].sum }));
@@ -232,67 +266,74 @@ export function checksB(S: BandsModel): Check[] {
   }
   if (S.totals.y) {
     const d = S.totals.y - g.Hy;
-    if (Math.abs(d) > RU.closeTol) add('wa', '縦（南北）の合計が図面の全体寸法と合わない', `帯の合計${f(g.Hy)}／図面${f(S.totals.y)}（差${f(d)}）${S.totals.note ? `　${S.totals.note}` : ''}`, '帯の奥行きを実測して入れる', '');
+    if (Math.abs(d) > RU.closeTol) add('wa', '縦（南北）の合計が図面の全体寸法と合わない', `帯の合計${f(g.Hy)}／図面${f(S.totals.y)}（差${f(d)}）${S.totals.note ? `　${S.totals.note}` : ''}`, '解体後に南北の躯体内法を測って「計画」タブに入れる（どこで吸収するかが出る）', '');
   }
 
   // 2. 廊下の有効幅
   for (const r of S.rooms.filter((x) => x.corridor)) {
     const w = roomMinWidth(S, g, r.id);
-    add(w >= RU.corridor ? 'ok' : 'ng', `${r.n}の有効幅`, `${f(w)}mm（基準${RU.corridor}以上）`, w >= RU.corridor ? '' : '隣の壁を薄い構成に変えるか、器具を浅くする', r.id);
+    const deps = S.bands.flatMap((b) => b.segs.filter((s) => (s.room ?? s.id) === r.id).map((s) => segP(b, s)));
+    add(w >= RU.corridor ? 'ok' : 'ng', `${r.n}の有効幅`, `${f(w)}mm（基準${RU.corridor}以上）`, w >= RU.corridor ? '' : '隣の壁を薄い構成に変えるか、器具を浅くする', r.id, deps);
   }
 
   // 3. 器具が入るか
-  for (const x of S.fix) {
+  S.fix.forEach((x, i) => {
     const r = fixRect(g, x);
-    if (!r) continue;
+    if (!r) return;
     const bw = r.x1 - r.x0, bd = r.y1 - r.y0;
     const along = x.along === 'x' ? bw : bd, across = x.along === 'x' ? bd : bw;
     const ok = x.W <= along && x.D <= across;
-    add(ok ? 'ok' : 'ng', `${x.n} が入るか`, `W${f(x.W)}×D${f(x.D)}／あき${f(along)}×${f(across)}`, ok ? '' : '器具サイズを変えるか、区間を広げる', r.zone);
-  }
+    const deps = [`fx.${i}.W`, `fx.${i}.D`, ...(x.band && x.seg ? [`m.${x.band}.${x.seg}`, `mh.${x.band}`] : [])];
+    add(ok ? 'ok' : 'ng', `${x.n} が入るか`, `W${f(x.W)}×D${f(x.D)}／あき${f(along)}×${f(across)}`, ok ? '' : '器具サイズを変えるか、区間を広げる', r.zone, deps);
+  });
 
   // 4. ユニット（UBなど）：据付必要寸法と高さ
-  for (const u of S.units) {
+  S.units.forEach((u, ui) => {
     const sx = g.band[u.band]?.seg[u.seg];
-    if (!sx) continue;
+    if (!sx) return;
     const ax = sx.x1 - sx.x0, ay = g.band[u.band].y1 - g.band[u.band].y0;
     const okX = u.needX <= ax, okY = u.needY <= ay;
     add(okX && okY ? 'ok' : 'ng', `${u.n} 据付寸法`, `必要${f(u.needX)}×${f(u.needY)}／あき${f(ax)}×${f(ay)}`,
-      okX && okY ? '' : `${!okY ? `南北が${f(u.needY - ay)}足りない` : ''}${!okX ? `東西が${f(u.needX - ax)}足りない` : ''}。壁位置を振るか、壁を薄い構成に（解体後に実測必須）`, sx.s.room ?? u.seg);
+      okX && okY ? '' : `${!okY ? `南北が${f(u.needY - ay)}足りない` : ''}${!okX ? `東西が${f(u.needX - ax)}足りない` : ''}。解体後に躯体を測り、「計画」タブで削る所を決める`, sx.s.room ?? u.seg,
+      [`m.${u.band}.${u.seg}`, `mh.${u.band}`]);
     const need = Number(H[u.needH]);
-    add(need <= slab ? 'ok' : 'ng', `${u.n} 据付高さ`, `必要SL+${f(need)}／上階スラブ下SL+${f(slab)}（あき${f(slab - need)}）`, need <= slab ? '' : '据付高さの低いタイプに変える', sx.s.room ?? u.seg);
-    add(Math.abs(u.floorSL - fl) <= 10 ? 'ok' : 'wa', `${u.n} と床の段差`, `UB床SL+${f(u.floorSL)}／FL＝SL+${f(fl)}（段差${f(u.floorSL - fl)}）`, '入口の段差を元請と確認（またぎ高さ）', sx.s.room ?? u.seg);
-  }
+    add(need <= slab ? 'ok' : 'ng', `${u.n} 据付高さ`, `必要SL+${f(need)}／上階スラブ下SL+${f(slab)}（あき${f(slab - need)}）`, need <= slab ? '' : '据付高さの低いタイプに変える', sx.s.room ?? u.seg, ['h.slab', `h.${u.needH}`]);
+    add(Math.abs(u.floorSL - fl) <= 10 ? 'ok' : 'wa', `${u.n} と床の段差`, `UB床SL+${f(u.floorSL)}／FL＝SL+${f(fl)}（段差${f(u.floorSL - fl)}）`, '入口の段差を元請と確認（またぎ高さ）', sx.s.room ?? u.seg, ['h.fl', `u.${ui}.floorSL`]);
+  });
 
   // 5. 天井懐
   for (const r of S.rooms.filter((x) => !x.noCeil)) {
     const c = ch(r.id);
     const fu = slab - fl - c;
-    add(fu >= RU.downlight ? 'ok' : 'ng', `${r.n}の天井懐`, `${f(fu)}mm（CH${f(c)}、ダウンライト${RU.downlight}以上）`, fu >= RU.downlight ? '' : `CHを${f(slab - fl - RU.downlight)}以下に`, r.id);
+    add(fu >= RU.downlight ? 'ok' : 'ng', `${r.n}の天井懐`, `${f(fu)}mm（CH${f(c)}、ダウンライト${RU.downlight}以上）`, fu >= RU.downlight ? '' : `CHを${f(slab - fl - RU.downlight)}以下に`, r.id, ['h.slab', 'h.fl', chP(r.id)]);
   }
 
   // 6. 建具：開口、壁厚、高さ（両側の天井・梁）
-  S.doors.forEach((d) => {
-    let len = 0, wallT = 0, zone = d.rooms[0];
+  S.doors.forEach((d, di) => {
+    let len = 0, wallT = 0, lenP = '', wallP = '';
+    const zone = d.rooms[0];
     if ('sep' in d.on) {
       const sp = g.sep[d.on.sep];
       const sx = g.band[d.on.sep]?.seg[d.on.seg];
       len = sx ? sx.x1 - sx.x0 : 0;
       wallT = sp?.t ?? 0;
+      lenP = `m.${d.on.sep}.${d.on.seg}`; wallP = `ws.${d.on.sep}`;
     } else {
       const sx = g.band[d.on.band]?.seg[d.on.seg];
       len = g.band[d.on.band].y1 - g.band[d.on.band].y0;
       wallT = sx ? sx.x1 - sx.x0 : 0;
+      lenP = `mh.${d.on.band}`; wallP = `wt.${d.on.band}.${d.on.seg}`;
     }
-    add(d.W <= len ? 'ok' : 'ng', `${d.n} 開口幅`, `枠外W${f(d.W)}／壁の長さ${f(len)}`, d.W <= len ? '' : `W${f(len)}以下に詰めて発注するか、壁を${f(d.W - len)}広げる`, zone);
+    add(d.W <= len ? 'ok' : 'ng', `${d.n} 開口幅`, `枠外W${f(d.W)}／壁の長さ${f(len)}（${f(d.W - len)}${d.W > len ? '足りない' : '余り'}）`.replace(/（-/, '（'),
+      d.W <= len ? '' : `解体後に壁の長さを実測。足りなければ「計画」タブで壁位置を振るか、W${f(len)}以下で発注`, zone, [lenP, `d.${di}.W`]);
     if (d.unit) return;
     const okT = wallT >= d.wallMin && wallT <= d.wallMax;
-    add(okT ? 'ok' : 'ng', `${d.n} 壁厚`, `壁${f(wallT)}／対象壁厚${f(d.wallMin)}〜${f(d.wallMax)}`, okT ? '' : '対象壁厚に入る壁構成に変えるか、枠の型を変える', zone);
-    const lims = d.rooms.map((r) => ({ r, c: ch(r) }));
-    S.beams.forEach((b) => { if (b.near?.includes(S.doors.indexOf(d))) lims.push({ r: b.room, c: hv(S, b.bottom) }); });
+    add(okT ? 'ok' : 'ng', `${d.n} 壁厚`, `壁${f(wallT)}／対象壁厚${f(d.wallMin)}〜${f(d.wallMax)}`, okT ? '' : '対象壁厚に入る壁構成に変えるか、枠の型を変える', zone, [wallP]);
+    const lims = d.rooms.map((r) => ({ r, c: ch(r), p: chP(r) }));
+    S.beams.forEach((b) => { if (b.near?.includes(di)) lims.push({ r: b.room, c: hv(S, b.bottom), p: refPath(b.bottom) ?? '' }); });
     const low = lims.reduce((a, b) => (b.c < a.c ? b : a));
     add(d.H <= low.c ? 'ok' : 'ng', `${d.n} 高さ`, `枠外H${f(d.H)}／${room(low.r)?.n ?? low.r}の天井・梁 FL${f(low.c)}`,
-      d.H <= low.c ? '' : `枠外H${f(low.c)}以下に詰めて発注するか、扉位置の天井を上げる（図面のCHは扉の位置で実測）`, zone);
+      d.H <= low.c ? '' : `扉の位置で天井高を実測。低ければ枠外H${f(low.c)}以下で発注するか、扉位置の天井を上げる`, zone, [`d.${di}.H`, ...lims.map((x) => x.p)]);
     if (d.note) add('wa', `${d.n} 施工注意`, d.note, '', zone);
   });
 
@@ -302,17 +343,168 @@ export function checksB(S: BandsModel): Check[] {
     if (!ft || ft.raised === false) continue;
     const leg = fl - floorThick(ft);
     const ok = leg >= Number(H.legMin) && leg <= Number(H.legMax);
-    add(ok ? 'ok' : 'ng', `${r.n}の置床（支持脚）`, `脚${f(leg)}mm＝FL${f(fl)}−床${f(floorThick(ft))}（調整${f(Number(H.legMin))}〜${f(Number(H.legMax))}）`, ok ? '' : '脚の型か FL を見直す', r.id);
+    add(ok ? 'ok' : 'ng', `${r.n}の置床（支持脚）`, `脚${f(leg)}mm＝FL${f(fl)}−床${f(floorThick(ft))}（調整${f(Number(H.legMin))}〜${f(Number(H.legMax))}）`, ok ? '' : '脚の型か FL を見直す', r.id, ['h.fl', `h.${r.floor}`]);
     if (r.wet) {
       const run = Number(H.drainRun);
-      if (!(run > 0)) add('wa', `${r.n}の排水の勾配`, `横引き長さが未入力（床下有効${f(leg)}mm）`, '器具から立て管（PS）までの横引き長さを測って入れる', r.id);
+      if (!(run > 0)) add('wa', `${r.n}の排水の勾配`, `横引き長さ 未入力（床下有効${f(leg)}mm）`, '器具から立て管（PS）までの横引き長さを測って入れる', r.id);
       else {
         const need = Number(H.drainOD) + run / Number(H.drainSlope) + 10;
-        add(need <= leg ? 'ok' : 'ng', `${r.n}の排水の勾配`, `必要${f(need)}／床下有効${f(leg)}`, need <= leg ? '' : `FLをSL+${f(need + floorThick(ft))}以上に`, r.id);
+        add(need <= leg ? 'ok' : 'ng', `${r.n}の排水の勾配`, `必要${f(need)}／床下有効${f(leg)}`, need <= leg ? '' : `FLをSL+${f(need + floorThick(ft))}以上に`, r.id, ['h.fl', 'h.drainRun', `h.${r.floor}`]);
       }
     }
   }
+
+  // 8. 内寸計画：解体後の躯体内法が入った線だけ判定に出す
+  for (const L of planLines(S)) {
+    if (L.kutai == null) continue;
+    const z = L.items.find((x) => x.kind === 'room')?.zone ?? '';
+    if (L.status === 'ok') add('ok', `${L.name}の内寸`, `使える${f(L.avail!)}／計画${f(L.fixPlan)}（余り${f(L.diff!)}）`, '', z);
+    else if (L.status === 'cut') add('ng', `${L.name}の内寸が足りない`, `使える${f(L.avail!)}／計画${f(L.fixPlan)}（${f(-L.diff!)}足りない）`, `削れば入る：${L.steps.map((s) => `${s.label} ${s.take > 0 ? '−' : '+'}${f(Math.abs(s.take))}`).join('、')}（「計画」タブで採用）`, z);
+    else add('ng', `${L.name}の内寸が足りない（削っても入らない）`, `使える${f(L.avail!)}／最小でも${f(L.minSum)}`, '器具・ユニットの小さいものに変えるなど、計画を変える', z);
+  }
   return A;
+}
+
+// ───────────── 内寸計画 ─────────────
+// 計画は内寸（仕上げ面〜仕上げ面）で立てる。解体前は「図面の芯々 − 芯→仕上げ（仮150〜200）」で見込み、
+// 解体後は「躯体内法 − 仕上げ代（躯体面→仕上げ面）」で使える内寸が決まる。
+// 足りなければ、削っても困らない所から順に削る（収納 → 居室 → 下地を薄く → 壁の構成 → 廊下 → 水回り）。
+
+export interface PlanItem {
+  path: string; label: string; kind: 'room' | 'wall' | 'fix' | 'fin';
+  now: number; min: number; why: string; pri: number; zone: string;
+  alt?: string;                                  // 壁：薄くできる構成
+}
+export interface PlanStep { path: string; label: string; take: number; to: number | string }
+export interface PlanLine {
+  id: string; name: string; axis: 'x' | 'y';
+  items: PlanItem[];
+  plan: number;                                  // 図面の内寸（仕上げ面〜仕上げ面）
+  fixPlan: number;                               // 最小に届かない所を広げた内寸
+  finA: number; finB: number; finMin: number; off: [number, number];
+  core: number | null; kutai: number | null;
+  minSum: number;                                // 全部最小まで削ったときの内寸
+  needKutai: number; minKutai: number;           // 躯体内法がこれ以上なら計画どおり／削れば成立
+  est?: [number, number];                        // 芯々からの見込み内寸（芯→仕上げ 大〜小）
+  avail?: number; diff?: number;                 // 使える内寸と余り（実測、なければ見込み）
+  basis: 'kutai' | 'core' | 'none';
+  status: 'ok' | 'cut' | 'fail' | 'unknown';
+  steps: PlanStep[];
+}
+
+const PRI = { clo: 1, room: 2, fin: 3, wall: 4, cor: 5, kit: 6, wet: 7, unit: 9 };
+const PRI_NAME: Record<number, string> = { 1: '収納', 2: '居室', 3: '下地を薄く', 4: '壁の構成', 5: '廊下', 6: 'キッチン', 7: '水回り', 9: 'ユニット' };
+export const priName = (p: number) => PRI_NAME[p] ?? `${p}`;
+
+/** 壁を薄くできる構成（その壁にある建具の対象壁厚に入るもの） */
+function thinnest(S: BandsModel, wt: string, doorsOn: BDoor[]): { k: string; t: number } {
+  const cur = { k: wt, t: S.walls[wt]?.t ?? 70 };
+  let best = cur;
+  for (const [k, w] of Object.entries(S.walls)) {
+    if (w.t >= best.t) continue;
+    if (doorsOn.some((d) => !d.unit && (w.t < d.wallMin || w.t > d.wallMax))) continue;
+    best = { k, t: w.t };
+  }
+  return best;
+}
+
+export function planLines(S: BandsModel): PlanLine[] {
+  const g = geoB(S);
+  const RU = S.rules;
+  const fin = (id: string, k: 'finA' | 'finB') => Number(S.frame?.[id]?.[k] ?? S.h.fin ?? 50);
+  const finMin = Number(S.h.finMin ?? 25);
+  const off = Number(S.h.offCore ?? 175);
+  const offR: [number, number] = [Number(S.h.offMax ?? 200), Number(S.h.offMin ?? 150)];
+  const roomPri = (id: string) => {
+    const r = S.rooms.find((x) => x.id === id);
+    if (r?.cut != null) return r.cut;
+    if (S.units.some((u) => (g.band[u.band]?.seg[u.seg]?.s.room ?? u.seg) === id)) return PRI.unit;
+    return r?.wet ? PRI.wet : r?.corridor ? PRI.cor : PRI.room;
+  };
+  const out: PlanLine[] = [];
+  const finish = (L: Omit<PlanLine, 'fixPlan' | 'minSum' | 'needKutai' | 'minKutai' | 'basis' | 'status' | 'steps' | 'avail' | 'diff' | 'est'>): PlanLine => {
+    const minSum = L.items.reduce((a, x) => a + x.min, 0);
+    const fixPlan = L.items.reduce((a, x) => a + Math.max(x.now, x.min), 0);   // 最小に届かない所を直した計画
+    const needKutai = fixPlan + L.finA + L.finB;
+    const minKutai = minSum + finMin * 2;
+    const est = L.core != null ? [L.core - offR[0] * 2, L.core - offR[1] * 2] as [number, number] : undefined;
+    let avail: number | undefined, basis: PlanLine['basis'] = 'none';
+    if (L.kutai != null) { avail = L.kutai - L.finA - L.finB; basis = 'kutai'; }
+    else if (L.core != null) { avail = L.core - off * 2; basis = 'core'; }
+    const diff = avail != null ? avail - fixPlan : undefined;
+    const steps: PlanStep[] = [];
+    // 1) 最小に届かない所を広げる
+    for (const x of L.items) if (x.min - x.now > 0.5) steps.push({ path: x.path, label: x.label, take: -(x.min - x.now), to: x.kind === 'wall' ? x.alt! : x.min });
+    // 2) 使える内寸（無ければ今の図面の合計）に収まるまで、削っても困らない所から削る
+    let need = fixPlan - (avail ?? L.plan);
+    let status: PlanLine['status'] = basis === 'none' ? 'unknown' : 'ok';
+    if (need > 0.5) {
+      const fins: PlanItem[] = basis === 'kutai' ? [
+        { path: `k.${L.id}.finA`, label: `仕上げ代 ${L.axis === 'y' ? '北' : '西'}`, kind: 'fin', now: L.finA, min: finMin, why: `最小${finMin}（GL工法など。躯体の精度による）`, pri: PRI.fin, zone: '' },
+        { path: `k.${L.id}.finB`, label: `仕上げ代 ${L.axis === 'y' ? '南' : '東'}`, kind: 'fin', now: L.finB, min: finMin, why: `最小${finMin}`, pri: PRI.fin, zone: '' },
+      ] : [];
+      const cands = [...L.items, ...fins].filter((x) => x.now - x.min > 0.5 && x.pri < PRI.unit).sort((a, b) => a.pri - b.pri || (b.now - b.min) - (a.now - a.min));
+      for (const c of cands) {
+        if (need <= 0.5) break;
+        const slack = c.now - c.min;
+        const take = c.kind === 'wall' ? slack : Math.min(slack, need);   // 壁は構成ごと変わる
+        steps.push({ path: c.path, label: c.label, take, to: c.kind === 'wall' ? c.alt! : c.now - take });
+        need -= take;
+      }
+      if (basis !== 'none') status = need <= 0.5 ? 'cut' : 'fail';
+    }
+    return { ...L, fixPlan, minSum, needKutai, minKutai, est, avail, diff, basis, status, steps };
+  };
+
+  // 東西：帯ごと
+  for (const b of S.bands) {
+    const id = `x-${b.id}`;
+    const items: PlanItem[] = b.segs.map((s) => {
+      const gx = g.band[b.id].seg[s.id];
+      const now = gx.x1 - gx.x0;
+      const zone = s.room ?? s.id;
+      if (s.k === 'fix') return { path: `m.${b.id}.${s.id}`, label: s.l, kind: 'fix', now, min: now, why: '躯体（動かせない）', pri: 99, zone };
+      if (s.k === 'wall') {
+        const ds = S.doors.filter((d) => 'band' in d.on && d.on.band === b.id && d.on.seg === s.id);
+        const th = thinnest(S, s.wt ?? 'W45', ds);
+        return { path: `wt.${b.id}.${s.id}`, label: s.l, kind: 'wall', now, min: th.t, alt: th.k, why: th.k !== s.wt ? `${th.k}（${th.t}）にできる${ds.length ? '・建具の対象壁厚内' : ''}` : ds.length ? '建具の対象壁厚でこれ以上薄くできない' : 'いちばん薄い構成', pri: PRI.wall, zone };
+      }
+      const why: [number, string][] = [];
+      if (s.min) why.push([s.min, s.minWhy ?? '指定']);
+      const r = S.rooms.find((x) => x.id === zone);
+      if (r?.corridor) why.push([RU.corridor, `廊下の基準${RU.corridor}`]);
+      S.units.forEach((u) => { if (u.band === b.id && u.seg === s.id) why.push([u.needX, `${u.n.replace('UB ', 'UB ')} 据付${fmt(u.needX)}`]); });
+      S.fix.forEach((x) => { if (x.band === b.id && x.seg === s.id) why.push([x.along === 'x' ? x.W : x.D, `${x.n.split(' ')[0]} ${x.along === 'x' ? 'W' : 'D'}${fmt(x.along === 'x' ? x.W : x.D)}`]); });
+      S.doors.forEach((d) => { if ('sep' in d.on && d.on.seg === s.id && d.on.sep === b.id) why.push([d.W, `${d.n.split('（')[0]} 枠外W${fmt(d.W)}`]); });
+      const top = why.reduce((a, x) => (x[0] > a[0] ? x : a), [0, '最小なし（どこまで削るかは打合せ）'] as [number, string]);
+      return { path: `m.${b.id}.${s.id}`, label: s.l, kind: 'room', now, min: top[0], why: top[1], pri: roomPri(zone), zone };
+    });
+    out.push(finish({ id, name: frameName(S, id), axis: 'x', items, plan: g.band[b.id].sum, finA: fin(id, 'finA'), finB: fin(id, 'finB'), finMin, off: offR,
+      core: S.frame?.[id]?.core ?? null, kutai: S.frame?.[id]?.kutai ?? null }));
+  }
+
+  // 南北：帯の奥行きと帯の間の壁
+  const items: PlanItem[] = [];
+  S.bands.forEach((b) => {
+    const why: [number, string][] = [];
+    if (b.min) why.push([b.min, b.minWhy ?? '指定']);
+    S.units.forEach((u) => { if (u.band === b.id) why.push([u.needY, `${u.n.replace('UB ', 'UB ')} 据付${fmt(u.needY)}`]); });
+    S.fix.forEach((x) => { if (x.band === b.id) why.push([x.along === 'y' ? x.W : x.D, `${x.n.split(' ')[0]} ${x.along === 'y' ? 'W' : 'D'}${fmt(x.along === 'y' ? x.W : x.D)}`]); });
+    S.doors.forEach((d) => { if ('band' in d.on && d.on.band === b.id) why.push([d.W, `${d.n.split('（')[0]} 枠外W${fmt(d.W)}`]); });
+    const top = why.reduce((a, x) => (x[0] > a[0] ? x : a), [0, '最小なし（どこまで削るかは打合せ）'] as [number, string]);
+    const rooms = b.segs.filter((s) => s.k === 'room').map((s) => s.room ?? s.id);
+    const pri = Math.max(...rooms.map(roomPri));   // 帯は中のいちばん削りにくい部屋に合わせる
+    items.push({ path: `mh.${b.id}`, label: `${b.name}の奥行き`, kind: 'room', now: b.d, min: top[0], why: top[1], pri, zone: rooms[0] ?? b.id });
+    if (b.sep) {
+      const ds = S.doors.filter((d) => 'sep' in d.on && d.on.sep === b.id);
+      const t = S.walls[b.sep.wt]?.t ?? 70;
+      const th = thinnest(S, b.sep.wt, ds);
+      items.push({ path: `ws.${b.id}`, label: `${b.name}の南の壁`, kind: 'wall', now: t, min: th.t, alt: th.k, why: th.k !== b.sep.wt ? `${th.k}（${th.t}）にできる` : 'これ以上薄くできない', pri: PRI.wall, zone: '' });
+    }
+  });
+  out.push(finish({ id: 'y', name: frameName(S, 'y'), axis: 'y', items, plan: g.Hy, finA: fin('y', 'finA'), finB: fin('y', 'finB'), finMin, off: offR,
+    core: S.frame?.y?.core ?? null, kutai: S.frame?.y?.kutai ?? null }));
+  return out;
 }
 
 /** 一覧タブに並べる path */
@@ -323,6 +515,7 @@ export function listRowsB(S: BandsModel): { group: string; paths: string[] }[] {
     { group: '建具', paths: S.doors.flatMap((d, i) => (d.unit ? ['W'] : ['W', 'H', 'eff', 'wallMin', 'wallMax']).map((k) => `d.${i}.${k}`)) },
     { group: '器具', paths: S.fix.flatMap((_, i) => ['W', 'D'].map((k) => `fx.${i}.${k}`)) },
     { group: 'ユニット', paths: S.units.flatMap((_, i) => ['needX', 'needY', 'outX', 'outY', 'floorSL'].map((k) => `u.${i}.${k}`)) },
+    { group: '内寸計画（躯体と仕上げ代）', paths: frameLines(S).flatMap((l) => ['core', 'kutai', 'finA', 'finB'].map((k) => `k.${l}.${k}`)) },
   ];
 }
 

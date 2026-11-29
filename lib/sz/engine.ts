@@ -27,7 +27,7 @@ export interface Engine {
   show(st: State, path: string, v: number | string | null): string;
 }
 
-const showV = (v: number | string | null) => (v == null ? '—' : typeof v === 'number' ? fmt(v) : v);
+const showV = (v: number | string | null) => (v == null ? '未' : typeof v === 'number' ? fmt(v) : v);
 
 export function engineFor(base: AnyModel): Engine {
   if (isBands(base)) {
@@ -38,7 +38,7 @@ export function engineFor(base: AnyModel): Engine {
       current: (st, p) => planValueB(st.v2!.S, p),
       rows: (st) => listRowsB(st.v2!.S),
       choices: (st, p) => choicesB(p, st.v2!.S),
-      show: (_st, _p, v) => showV(v),
+      show: (st, p, v) => showV(v) + (v != null && st.v2!.S.tmp?.includes(p) ? ' ※仮' : ''),
     };
   }
   return {

@@ -12,10 +12,10 @@ export const LAYERS: Layer[] = [
   { id: 'tategu', dxf: '3_建具家具', name: '建具・家具', color: '#11843d', w: 0.55 },
   { id: 'kigu', dxf: '4_器具', name: '器具', color: '#1f6fd1', w: 0.55 },
   { id: 'denki', dxf: '5_電気', name: '電気', color: '#b0309b', w: 0.55 },
-  { id: 'kutai', dxf: 'K_躯体', name: '躯体・梁', color: '#d23c3c', w: 0.55, dash: '5 3' },
+  { id: 'kutai', dxf: 'K_躯体', name: '躯体・梁', color: '#8c7b6b', w: 0.55, dash: '5 3' },
   { id: 'sunpo', dxf: '7_寸法', name: '寸法', color: '#6f6f6f', w: 0.45 },
   { id: 'moji', dxf: '6_文字', name: '部屋名', color: '#333333', w: 0 },
-  { id: 'chuki', dxf: '6_注記', name: '注記（寸法・品番）', color: '#0f6e6e', w: 0 },
+  { id: 'chuki', dxf: '6_注記', name: '注記（寸法・品番）', color: '#24407a', w: 0 },
   { id: 'kijun', dxf: '0_基準', name: '基準線', color: '#a8a8a8', w: 0.4, dash: '8 2 2 2' },
 ];
 

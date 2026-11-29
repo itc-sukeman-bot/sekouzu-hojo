@@ -15,8 +15,9 @@ import PlanBands from './PlanBands';
 import ElevBands, { elevListB } from './ElevBands';
 import EditSheet from './EditSheet';
 import MeetingPanel from './MeetingPanel';
+import PlanLines from './PlanLines';
 
-type Tab = 'plan' | 'elev' | 'list' | 'meet';
+type Tab = 'plan' | 'elev' | 'naisun' | 'list' | 'meet';
 
 interface Props {
   store: Store;
@@ -41,6 +42,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const [elev, setElev] = useState('A');
   const [edit, setEdit] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
   const [visible, setVisible] = useState<Set<LayerId>>(() => new Set(LAYERS.map((l) => l.id)));
 
@@ -50,7 +52,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     // ?tab=elev&e=B でその画面から開ける（打合せ記録やLINEから直接開くため）
     const sp = new URLSearchParams(window.location.search);
     const t = sp.get('tab');
-    if (t === 'plan' || t === 'elev' || t === 'list' || t === 'meet') setTab(t);
+    if (t === 'plan' || t === 'elev' || t === 'naisun' || t === 'list' || t === 'meet') setTab(t);
     const e = sp.get('e');
     if (e) setElev(e);
     const ed = sp.get('edit');
@@ -115,6 +117,11 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const currentOf = (path: string) => eng.current(st, path);
   const viewOf = () => (tab === 'elev' ? 'elev' : tab === 'plan' ? 'plan' : 'form');
 
+  /** 内寸計画の割付を図面に入れる（1件ずつ保存） */
+  const applySteps = async (steps: { path: string; to: number | string }[]) => {
+    for (const x of steps) await put(x.path, x.to);
+  };
+
   const put = async (path: string, value: number | string | null) => {
     const m = { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value };
     setEdit(null);
@@ -161,24 +168,27 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       </header>
 
       <section className="sum">
-        <button className={'chip ng' + (cnt('ng') ? '' : ' zero')} onClick={() => setShowAll((v) => !v)}>NG {cnt('ng')}</button>
-        <button className={'chip wa' + (cnt('wa') ? '' : ' zero')} onClick={() => setShowAll((v) => !v)}>要確認 {cnt('wa')}</button>
-        <button className="chip ok" onClick={() => setShowAll((v) => !v)}>OK {cnt('ok')}</button>
+        <button className={'chip ng' + (cnt('ng') ? '' : ' zero')} onClick={() => setOpen((v) => !v)}>NG {cnt('ng')}{A.some((x) => x.lv === 'ng' && x.prov) ? `（仮${A.filter((x) => x.lv === 'ng' && x.prov).length}）` : ''}</button>
+        <button className={'chip wa' + (cnt('wa') ? '' : ' zero')} onClick={() => setOpen((v) => !v)}>要確認 {cnt('wa')}</button>
+        <button className="chip ok" onClick={() => { setOpen(true); setShowAll(true); }}>OK {cnt('ok')}</button>
+        <button className="link" onClick={() => setOpen((v) => !v)}>{open ? '判定をたたむ' : '判定を見る'}</button>
         {pending.length ? <span className="pend">未送信 {pending.length}件（つながったら送ります）</span> : null}
       </section>
-      <section className="alerts">
-        {sorted.filter((a) => showAll || a.lv !== 'ok').map((a, i) => (
-          <div key={i} className={'al ' + a.lv}>
-            <b>{levelName(a.lv)}｜{a.t}</b><span className="num">{a.val}</span>
-            {a.fix ? <div className="fix">→ {a.fix}</div> : null}
-          </div>
-        ))}
-        {!showAll ? <button className="link" onClick={() => setShowAll(true)}>OKも表示（{cnt('ok')}件）</button> : <button className="link" onClick={() => setShowAll(false)}>OKを隠す</button>}
-      </section>
+      {open ? (
+        <section className="alerts">
+          {sorted.filter((a) => showAll || a.lv !== 'ok').map((a, i) => (
+            <div key={i} className={'al ' + a.lv + (a.prov ? ' prov' : '')}>
+              <b>{levelName(a.lv, a.prov)}｜{a.t}</b><span className="num">{a.val}</span>
+              {a.fix ? <div className="fix">→ {a.fix}</div> : null}
+            </div>
+          ))}
+          {!showAll ? <button className="link" onClick={() => setShowAll(true)}>OKも表示（{cnt('ok')}件）</button> : <button className="link" onClick={() => setShowAll(false)}>OKを隠す</button>}
+        </section>
+      ) : null}
       {err ? <div className="errbar">{err}</div> : null}
 
       <nav className="tabs" role="tablist">
-        {([['plan', '平面'], ['elev', '展開図'], ['list', '一覧'], ['meet', '打合せ']] as [Tab, string][]).map(([t, l]) => (
+        {([['plan', '平面'], ['elev', '展開図'], ...(st.v2 ? [['naisun', '内寸計画']] : []), ['list', '一覧'], ['meet', '打合せ']] as [Tab, string][]).map(([t, l]) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{l}</button>
         ))}
       </nav>
@@ -198,7 +208,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
           <>
             {st.v1 ? <PlanView S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
             {st.v2 ? <PlanBands S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
-            <p className="hint">寸法の数字・壁をタップすると実測を入れられます。A・B・W・T の丸をタップするとその壁の展開図へ。橙＝実測で変えた所、赤＝NG。</p>
+            <p className="hint">寸法の数字・壁をタップすると実測を入れられます。記号の丸をタップするとその面の展開図へ。橙＝実測で変えた所、赤＝NG、※仮＝図面から読めず仮に置いた値。</p>
           </>
         ) : null}
         {tab === 'elev' ? (
@@ -210,6 +220,9 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
             {st.v2 ? <ElevBands elevKey={elev} S={st.v2.S} A={A} changed={changed} visible={visible} onEdit={setEdit} /> : null}
             <p className="hint">右の高さ・下の幅の数字をタップすると実測を入れられます。平面と同じ値なので、ここで変えると平面と判定も変わります。</p>
           </>
+        ) : null}
+        {tab === 'naisun' && st.v2 ? (
+          <PlanLines S={st.v2.S} changed={changed} readOnly={readOnly} onEdit={setEdit} onApply={(x) => void applySteps(x)} />
         ) : null}
         {tab === 'list' ? (
           <div className="list">

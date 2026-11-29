@@ -89,3 +89,22 @@ eq('壁をL50にすると引戸の壁厚NG', wb({ 'wt.b3.wsd': 'L50' }).find((a)
 eq('奥行きを足すと縦の差が縮む', wb({ 'mh.b4': 4870 }).some((a) => a.t.startsWith('縦（南北）')), false);
 console.log(`${pass} passed, ${fail} failed (with win339)`);
 if (fail) process.exit(1);
+
+// 10. 仮置きと内寸計画
+eq('仮の天井高で出た扉の高さは NG（仮）', wA.filter((a) => a.lv === 'ng' && a.prov).map((a) => a.t), ['開き戸 W850（廊下｜洋室） 高さ', '上吊片引戸 W1450（廊下｜洗面室） 高さ']);
+eq('NG（仮）は発注を書かない', wA.filter((a) => a.prov && a.lv === 'ng').every((a) => !a.fix.includes('で発注') && a.fix.includes('先に実測')), true);
+eq('実測すると仮が外れる', wb({ 'h.chCor': 1980, 'h.chSan': 2200 }).find((a) => a.t === '開き戸 W850（廊下｜洋室） 高さ')?.prov, undefined);
+import { planLines } from '../lib/sz/grid';
+const pl = (ov: Overrides) => planLines(applyB(WIN339, ov));
+const y0 = pl({}).find((l) => l.id === 'y')!;
+eq('南北：UB+10・引戸+5を洋室で吸収', y0.steps.map((s) => [s.path, s.take]), [['mh.b2', -10], ['mh.b3', -5], ['mh.b4', 15]]);
+eq('南北：計画どおりに要る躯体内法', y0.needKutai, 8650 + 100);
+const y1 = pl({ 'k.y.kutai': 8700 }).find((l) => l.id === 'y')!;
+eq('躯体内法8700：50足りない→洋室で', [y1.status, y1.diff, y1.steps.at(-1)?.take], ['cut', -50, 50]);
+const b3 = pl({ 'k.x-b3.kutai': 2800 }).find((l) => l.id === 'x-b3')!;
+eq('東西 b3 躯体2800：仕上げ代を先に詰める', b3.steps.map((s) => [s.path, s.take]), [['k.x-b3.finA', 25], ['k.x-b3.finB', 20]]);
+const b3f = pl({ 'k.x-b3.kutai': 2300 }).find((l) => l.id === 'x-b3')!;
+eq('東西 b3 躯体2300：削っても入らない', b3f.status, 'fail');
+eq('割付を入れると内寸の判定がOK', wb({ 'k.y.kutai': 8700, ...Object.fromEntries(y1.steps.map((s) => [s.path, s.to])) }).find((a) => a.t.startsWith('南北'))?.lv, 'ok');
+console.log(`${pass} passed, ${fail} failed (with plan)`);
+if (fail) process.exit(1);

@@ -185,7 +185,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
     ly += fs + 1;
     if (r.corridor) { txt(X(cx), ly, `有効${fmt(corW)}`, ng.has(r.id) ? MARK.ng : CH, { size: fsS, layer: 'chuki' }); ly += fsS + 2; }
     else if (big) { txt(X(cx), ly, `${area.toFixed(1)}㎡（${(area / 1.62).toFixed(1)}帖）`, CH, { size: fsS, layer: 'chuki' }); ly += fsS + 2; }
-    txt(X(cx), ly, `CH${fmt(hv(S, r.ch))}`, changed.has(`h.${r.ch}`) ? MARK.changed : CH, { size: fsS, path: `h.${r.ch}`, layer: 'chuki' });
+    txt(X(cx), ly, `CH${fmt(hv(S, r.ch))}${S.tmp?.includes(`h.${r.ch}`) ? '※仮' : ''}`, changed.has(`h.${r.ch}`) ? MARK.changed : CH, { size: fsS, path: `h.${r.ch}`, layer: 'chuki' });
     ly += fsS + 2;
     if (ft && big) txt(X(cx), ly, `床 ${String(S.h[r.floor!])}`, changed.has(`h.${r.floor}`) ? MARK.changed : LAYER.yuka.color, { size: fsS, path: `h.${r.floor}`, layer: 'yuka' });
   }
@@ -199,7 +199,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
       out.push(<line key={k()} x1={xl - 4} y1={Y(gb.y0)} x2={xl + 4} y2={Y(gb.y0)} {...st('sunpo')} />);
       out.push(<line key={k()} x1={xl - 4} y1={Y(gb.y1)} x2={xl + 4} y2={Y(gb.y1)} {...st('sunpo')} />);
       const p = `mh.${b.id}`;
-      txt(xl - 6, Y((gb.y0 + gb.y1) / 2) + 4, fmt(b.d), changed.has(p) ? MARK.changed : LAYER.sunpo.color, { anchor: 'end', path: p, layer: 'sunpo' });
+      txt(xl - 6, Y((gb.y0 + gb.y1) / 2) + 4, fmt(b.d) + (S.tmp?.includes(p) ? '※仮' : ''), changed.has(p) ? MARK.changed : LAYER.sunpo.color, { anchor: 'end', path: p, layer: 'sunpo' });
       const yd = Y(gb.y0) + fs + 3;
       for (const s of b.segs) {
         const sx = gb.seg[s.id];
@@ -207,7 +207,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
         const path = `m.${b.id}.${s.id}`;
         if (L(sx.x1 - sx.x0) < 18) continue;
         out.push(<line key={k()} x1={X(sx.x0) + 1} y1={yd + 3} x2={X(sx.x1) - 1} y2={yd + 3} {...st('sunpo')} strokeDasharray="1 2" />);
-        txt(X((sx.x0 + sx.x1) / 2), yd, fmt(sx.x1 - sx.x0), changed.has(path) ? MARK.changed : LAYER.sunpo.color, { size: fsS + 1, path, layer: 'sunpo' });
+        txt(X((sx.x0 + sx.x1) / 2), yd, fmt(sx.x1 - sx.x0) + (S.tmp?.includes(path) ? '※仮' : ''), changed.has(path) ? MARK.changed : LAYER.sunpo.color, { size: fsS + 1, path, layer: 'sunpo' });
       }
     }
     txt(xl - 6, Y(g.Hy) + 12, `計${fmt(g.Hy)}`, LAYER.sunpo.color, { size: fsS, anchor: 'end', layer: 'sunpo' });
@@ -389,7 +389,7 @@ function drawDoor(out: React.ReactNode[], txt: Txt, g: Geo, d: BDoor, di: number
     const tx = X(xm + side * (t / 2 + 160));
     txt(tx, Y(cy), name, col, { size: o.fsS, rot: true });
     txt(tx + o.fsS + 2, Y(cy), spec, CH, { size: o.fsS - 1, rot: true, path: `d.${di}.W`, layer: 'chuki' });
-    if (yb > b.y1 + 0.5) txt(tx + (o.fsS + 2) * 2, Y(cy), `壁より${fmt(yb - b.y1)}長い`, MARK.ng, { size: o.fsS - 1, rot: true, layer: 'chuki' });
+    if (yb > b.y1 + 0.5) txt(tx + (o.fsS + 2) * 2, Y(cy), `壁より${fmt(d.W - len)}長い`, MARK.ng, { size: o.fsS - 1, rot: true, layer: 'chuki' });
   } else {
     const leaf = d.W - JAMB * 2 - 8;
     const hy = d.hinge === 'start' ? ya + JAMB : yb - JAMB;

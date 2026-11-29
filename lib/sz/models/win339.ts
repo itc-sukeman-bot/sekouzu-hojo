@@ -14,6 +14,7 @@ export const WIN339: BandsModel = {
   source: 'eims 平面レイアウトプラン After／LIXIL UB承認図 BW-1014LBE／LIXIL 建具承認図 ラシッサS×2／eims 修正見積 2026-07-17',
   assumptions: [
     '浴室の帯の西端「躯体 55」は図面に寸法が無く、帯の幅をほかの帯（2,745）にそろえるための差',
+    '内寸計画：仕上げ代（躯体面→仕上げ面）は各50、最小25と仮置き。図面の芯々から見込むときは芯→仕上げ150〜200',
     '洋室は直天井（CH2,544 がスラブ下）と仮定し、上階スラブ下＝SL+2,694。FL＝SL+150、トイレ・洗面・洗濯の CH2,200 も図面に無いので仮置き（要実測）',
     '居室・廊下の床はフロアタイル直貼り、トイレ・洗面・洗濯だけ置床（見積「フリーフロアによる床上げ 4㎡」）。置床の構成は OF2 と仮定',
     '便器の大きさ W400×D710 は仮置き（INAX BC-110STU の図面で確認）',
@@ -22,6 +23,8 @@ export const WIN339: BandsModel = {
     '廊下の有効幅の基準 750 は一般値（事業主のルールがあれば差し替え）',
     '引戸は南半分が開口、北へ引き込むと仮定。UB折戸は浴室の南東（洗面室側）、浴槽は西側・幅700と仮定（承認図で確認）',
   ],
+  // 図面から読めず仮に置いた値（実測が入ると外れる）。これを使った NG は「NG（仮）」で、発注ではなく実測が先
+  tmp: ['h.slab', 'h.fl', 'h.chCor', 'h.chSan', 'h.floorWet', 'mh.b4', 'm.b2.col', 'fx.2.W', 'fx.2.D'],
   rules: { corridor: 750, downlight: 85, swH: [1100, 1200], closeTol: 20 },
   walls: WALLS,
   floors: {
@@ -52,7 +55,7 @@ export const WIN339: BandsModel = {
       id: 'b3', name: 'トイレ・洗面・洗濯の帯', d: 1445,
       segs: [
         { id: 's1', l: '洗面', p: 220, k: 'room', room: 'san' },
-        { id: 's2', l: 'トイレ', p: 955, k: 'room', room: 'san' },
+        { id: 's2', l: 'トイレ', p: 955, k: 'room', room: 'san', min: 750, minWhy: 'トイレ内法の目安750（便器W400＋両脇）' },
         { id: 's3', l: '洗濯', p: 640, k: 'room', room: 'san' },
         { id: 'wsd', l: '壁 洗面室｜廊下（引戸）', p: 70, k: 'wall', wt: 'W45' },
         { id: 'cor', l: '廊下', p: 860, k: 'room', room: 'cor' },
@@ -63,18 +66,18 @@ export const WIN339: BandsModel = {
       id: 'b4', name: '洋室の帯', d: 4680,
       segs: [
         { id: 'clo', l: 'クローゼット', p: 380, k: 'room', room: 'clo' },
-        { id: 'room', l: '洋室 9畳', p: 2365, k: 'room', room: 'room' },
+        { id: 'room', l: '洋室', p: 2365, k: 'room', room: 'room' },
       ],
     },
   ],
   totals: { y: 8825, note: '図面右の寸法 4,045＋4,780。左の寸法の合計は 8,425 で、右とも 400 違う' },
   rooms: [
-    { id: 'kit', n: 'キッチン', ch: 'chCor', floor: 'floorRoom' },
-    { id: 'cor', n: '廊下', ch: 'chCor', floor: 'floorRoom', corridor: true },
+    { id: 'kit', n: 'キッチン', ch: 'chCor', floor: 'floorRoom', cut: 6 },
+    { id: 'cor', n: '廊下', ch: 'chCor', floor: 'floorRoom', corridor: true, cut: 5 },
     { id: 'ub', n: '浴室', ch: 'chCor', noCeil: true },
-    { id: 'san', n: 'トイレ・洗面・洗濯', ch: 'chSan', floor: 'floorWet', wet: true },
-    { id: 'clo', n: 'クローゼット', ch: 'chClo' },
-    { id: 'room', n: '洋室（直天井）', ch: 'chRoom', floor: 'floorRoom', noCeil: true },
+    { id: 'san', n: 'トイレ・洗面・洗濯', ch: 'chSan', floor: 'floorWet', wet: true, cut: 7 },
+    { id: 'clo', n: 'クローゼット', ch: 'chClo', cut: 1 },
+    { id: 'room', n: '洋室（直天井）', ch: 'chRoom', floor: 'floorRoom', noCeil: true, cut: 2 },
   ],
   h: {
     slab: 2694, fl: 150,
@@ -82,7 +85,8 @@ export const WIN339: BandsModel = {
     beamDoor: 2184, beamWin: 1935,
     ubH: 2494, counter: 850, fridgeH: 800, hanger: 1750,
     floorRoom: 'FT', floorWet: 'OF2', legMin: 50, legMax: 200,
-    drainOD: 60, drainSlope: 50, drainRun: 0,
+    drainOD: 60, drainSlope: 50, drainRun: null,
+    fin: 50, finMin: 25, offCore: 175, offMin: 150, offMax: 200,
   },
   hl: {
     slab: '上階スラブ下 SL+', fl: '床 FL＝SL+',
@@ -91,14 +95,15 @@ export const WIN339: BandsModel = {
     ubH: 'UB 据付必要高さ SL+', counter: 'キッチン天端 FL', fridgeH: '冷蔵庫（下段）高さ', hanger: 'ハンガーパイプ FL',
     floorRoom: '洋室・廊下の床構成', floorWet: '水回りの床構成', legMin: '支持脚 最小', legMax: '支持脚 最大',
     drainOD: '排水管 外径', drainSlope: '排水勾配 1/', drainRun: '排水 横引き長さ',
+    fin: '仕上げ代（躯体面→仕上げ面）の仮置き', finMin: '仕上げ代の最小（GL工法など）', offCore: '芯→仕上げ（見込み）', offMin: '芯→仕上げ 小', offMax: '芯→仕上げ 大',
   },
   doors: [
     {
-      n: '開き戸 W850（廊下｜洋室）', type: 'hinged', W: 850, H: 2033, eff: 778, mik: 90, wallMin: 59, wallMax: 70,
+      n: '開き戸 W850（廊下｜洋室）', type: 'hinged', W: 850, H: 2033, eff: 723, mik: 90, wallMin: 59, wallMax: 70,
       hinge: 'end', swing: 'S',
       on: { sep: 'b3', seg: 'cor' }, rooms: ['cor', 'room'],
       spec: ['LIXIL ラシッサS 標準ドア LHB 透明＋格子 クリエオーク（AC）', '本体 AC-HB055H-MSDN／枠 AC-AH055HL-MBAT（A枠 90幅・壁厚59〜70）',
-        '把手 BE-CM-MAFV スクエアM アイアンブラック（把手位置 FL922）／丁番 BE-0001L-MATM 旗丁番', 'DW793×DH1993、有効開口 A723・B778'],
+        '把手 BE-CM-MAFV スクエアM アイアンブラック（把手位置 FL922）／丁番 BE-0001L-MATM 旗丁番', 'DW793×DH1993、有効開口 A723（扉の厚みを引いた幅。図の「有効」はこれ）・B778'],
     },
     {
       n: '上吊片引戸 W1450（廊下｜洗面室）', type: 'sliding', W: 1450, H: 2033, eff: 687, mik: 90, wallMin: 64, wallMax: 70,
@@ -110,7 +115,7 @@ export const WIN339: BandsModel = {
     },
     {
       n: 'UB折戸（ドアアングル外法666）', type: 'folding', W: 666, H: 0, wallMin: 0, wallMax: 999,
-      swing: 'N', at: 1760 - 400, unit: true,
+      swing: 'N', at: 1100, unit: true,   // UB外寸（西端+15〜1,465）の中に収める
       spec: ['UB付属 折戸：アルミマイト処理（キレイドア）VDY-70020DSR（70）W', 'ドアアングル外法 666'],
       on: { sep: 'b2', seg: 'ub' }, rooms: ['ub', 'san'],
     },
@@ -141,26 +146,26 @@ export const WIN339: BandsModel = {
   ],
   elevs: [
     {
-      key: 'K', name: 'キッチン面', room: 'kit', width: { band: 'b1' },
+      key: 'K', name: 'キッチン面（西を見る）', room: 'kit', look: 'W', width: { band: 'b1' },
       items: [
         { layer: 'kigu', label: '造作キッチン', lp: 'top', x: 300, w: 900, y0: 0, y1: 'counter' },
         { layer: 'kigu', label: '冷蔵庫', lp: 'bottom', x: 350, w: 500, y0: 0, y1: 'fridgeH' },
       ],
     },
     {
-      key: 'D', name: '廊下 南面（洋室の扉）', room: 'cor', width: { band: 'b3', seg: 'cor' },
+      key: 'D', name: '廊下 南面（洋室の扉）', room: 'cor', look: 'S', width: { band: 'b3', seg: 'cor' },
       items: [{ layer: 'tategu', label: '開き戸', kind: 'hinged', x: 5, w: 'd:0:W', y0: 0, y1: 'd:0:H' }],
     },
     {
-      key: 'S', name: '廊下 西面（洗面室の引戸）', room: 'cor', width: { band: 'b3' },
+      key: 'S', name: '廊下 西面（洗面室の引戸）', room: 'cor', look: 'W', width: { band: 'b3' },
       items: [{ layer: 'tategu', label: '上吊片引戸', kind: 'sliding', x: 0, w: 'd:1:W', y0: 0, y1: 'd:1:H' }],
     },
     {
-      key: 'U', name: '浴室（UB）', room: 'ub', width: { band: 'b2', seg: 'ub' },
+      key: 'U', name: '浴室（UB）北を見る', room: 'ub', look: 'N', width: { band: 'b2', seg: 'ub' },
       items: [{ layer: 'kigu', label: 'UB', x: 0, w: 'u:0:needX', y0: 'SL', y1: 'sl:ubH' }],
     },
     {
-      key: 'R', name: '洋室 西面（クローゼット）', room: 'room', width: { band: 'b4' },
+      key: 'R', name: '洋室 西面（クローゼット）', room: 'room', look: 'W', width: { band: 'b4' },
       items: [
         { layer: 'tategu', label: 'クローゼット', x: 0, w: 2100, y0: 0, y1: 'chClo' },
         { layer: 'tategu', label: 'クローゼット', x: 2100, w: 2215, y0: 0, y1: 'chClo' },

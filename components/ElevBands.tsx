@@ -69,32 +69,62 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     if (ft.raised !== false) for (let px = 150; px < W; px += 300) out.push(<line key={k()} x1={X(px)} y1={Y(-floorThick(ft))} x2={X(px)} y2={Y(-fl)} {...st('yuka')} />);
   }
 
+  // 部屋に立って見る向きから左右を決める。南・西を見るときは図面の座標と左右が逆になる
+  const look = e.look ?? 'N';
+  const flip = look === 'S' || look === 'W';
+  const SIDES: Record<string, [string, string]> = { N: ['西', '東'], S: ['東', '西'], E: ['北', '南'], W: ['南', '北'] };
+  const [leftName, rightName] = SIDES[look];
+  const xOf = (x: number, w: number) => (flip ? W - x - w : x);
+  const doorOf = (it: { w: number | string }) => (typeof it.w === 'string' && it.w.startsWith('d:') ? S.doors[+it.w.split(':')[1]] : undefined);
+
   for (const it of e.items) {
     if (!on(it.layer)) continue;
-    const x = hv(S, it.x), w = hv(S, it.w), y0 = hv(S, it.y0), y1 = hv(S, it.y1);
+    const w = hv(S, it.w), y0 = hv(S, it.y0), y1 = hv(S, it.y1);
+    const x = xOf(hv(S, it.x), w);
     const bad = !!it.label && ngT.some((t) => t.includes(it.label!.split(' ')[0]));
-    const over = x + w > W + 0.5;   // 壁からはみ出す
+    const over = x + w > W + 0.5 || x < -0.5;   // 壁からはみ出す
     const c = bad || over ? MARK.ng : undefined;
     if (y1 - y0 < 1) out.push(<line key={k()} x1={X(x)} y1={Y(y0)} x2={X(x + w)} y2={Y(y0)} {...st(it.layer, c)} />);
     else out.push(<rect key={k()} x={X(x)} y={Y(y1)} width={w * sc} height={(y1 - y0) * sc} {...st(it.layer, c, it.layer === 'kutai' ? '5 3' : undefined)} />);
     // 建具の中身：枠（見付24）・扉・把手（FL922前後）。引戸は閉じた扉と引き込み先、上吊レール
+    const d = doorOf(it);
     if (it.kind === 'hinged' || it.kind === 'sliding') {
       const J = 24, ih = y1 - J;
-      out.push(<rect key={k()} x={X(x + J)} y={Y(ih)} width={(w - J * 2) * sc} height={ih * sc} {...st(it.layer, c)} />);
+      const iL = x + J, iR = x + w - J;
+      out.push(<rect key={k()} x={X(iL)} y={Y(ih)} width={(iR - iL) * sc} height={ih * sc} {...st(it.layer, c)} />);
       if (it.kind === 'hinged') {
-        // 吊元は斜線の頂点側（左）、把手は反対側
-        out.push(<line key={k()} x1={X(x + w - J - 60)} y1={Y(922)} x2={X(x + w - J - 60)} y2={Y(922 - 120)} {...st(it.layer, c)} />);
-        out.push(<polyline key={k()} points={`${X(x + w - J)},${Y(ih)} ${X(x + J + 20)},${Y(ih / 2)} ${X(x + w - J)},${Y(0)}`} {...st(it.layer, c, '3 3')} />);
-        if (on('chuki')) out.push(<text key={k()} x={X(x + J + 30)} y={Y(ih) + fs + 4} fontSize={fs - 2} fill={LAYER.chuki.color}>吊元</text>);
+        // 吊元は斜線の頂点側、把手は反対側（戸先）
+        const hingeLeft = flip ? d?.hinge === 'end' : d?.hinge !== 'end';
+        const hx = hingeLeft ? iL : iR, tx = hingeLeft ? iR : iL;
+        const grip = hingeLeft ? iR - 60 : iL + 60;
+        out.push(<line key={k()} x1={X(grip)} y1={Y(922)} x2={X(grip)} y2={Y(922 - 120)} {...st(it.layer, c)} />);
+        out.push(<polyline key={k()} points={`${X(tx)},${Y(ih)} ${X(hx + (hingeLeft ? 20 : -20))},${Y(ih / 2)} ${X(tx)},${Y(0)}`} {...st(it.layer, c, '3 3')} />);
+        if (on('chuki')) {
+          out.push(<text key={k()} x={X(hx + (hingeLeft ? 30 : -30))} y={Y(ih) + fs + 4} fontSize={fs - 2} textAnchor={hingeLeft ? 'start' : 'end'} fill={LAYER.chuki.color}>吊元</text>);
+          out.push(<text key={k()} x={X(grip + (hingeLeft ? -10 : 10))} y={Y(922 - 120) + fs + 2} fontSize={fs - 2} textAnchor={hingeLeft ? 'end' : 'start'} fill={LAYER.chuki.color}>把手FL922</text>);
+        }
       } else {
-        const half = (w - J * 2) / 2;
-        out.push(<line key={k()} x1={X(x + J + half)} y1={Y(ih)} x2={X(x + J + half)} y2={Y(0)} {...st(it.layer, c, '3 2')} />);
-        out.push(<line key={k()} x1={X(x + J + half + 60)} y1={Y(923 + 60)} x2={X(x + J + half + 60)} y2={Y(923 - 60)} {...st(it.layer, c)} />);
+        // 引き込み側（扉をしまう側）と開口側。引手は戸先（開口側の端）
+        const parkLeft = flip ? d?.slideTo === 'end' : d?.slideTo !== 'end';
+        const half = (iR - iL) / 2, mid = iL + half;
+        const [pk0, op0] = parkLeft ? [iL, mid] : [mid, iL];
+        out.push(<line key={k()} x1={X(mid)} y1={Y(ih)} x2={X(mid)} y2={Y(0)} {...st(it.layer, c, '3 2')} />);
+        const grip = parkLeft ? iR - 60 : iL + 60;
+        out.push(<line key={k()} x1={X(grip)} y1={Y(923 + 60)} x2={X(grip)} y2={Y(923 - 60)} {...st(it.layer, c)} />);
         out.push(<line key={k()} x1={X(x)} y1={Y(ih - 40)} x2={X(x + w)} y2={Y(ih - 40)} {...st(it.layer, c, '1 2')} />);
-        if (on('chuki')) out.push(<text key={k()} x={X(x + J + half / 2)} y={Y(ih / 2) + 4} fontSize={fs - 2} textAnchor="middle" fill={LAYER.chuki.color}>引き込み</text>);
+        // 引く向きの矢印（開口側 → 引き込み側）
+        const cO = op0 + half / 2, cP = pk0 + half / 2;
+        const ay = Y(ih * 0.62), ax0 = X(cO + (cP - cO) * 0.2), ax1 = X(cO + (cP - cO) * 0.8);
+        out.push(<line key={k()} x1={ax0} y1={ay} x2={ax1} y2={ay} {...st(it.layer, c)} />);
+        out.push(<polyline key={k()} points={`${ax1 + (parkLeft ? 5 : -5)},${ay - 3} ${ax1},${ay} ${ax1 + (parkLeft ? 5 : -5)},${ay + 3}`} {...st(it.layer, c)} />);
+        if (on('chuki')) {
+          out.push(<text key={k()} x={X(pk0 + half / 2)} y={Y(ih / 2) + 4} fontSize={fs - 2} textAnchor="middle" fill={LAYER.chuki.color}>引き込み</text>);
+          out.push(<text key={k()} x={X(op0 + half / 2)} y={Y(ih / 2) + 4} fontSize={fs - 2} textAnchor="middle" fill={LAYER.chuki.color}>開口{d?.eff ? ` 有効${fmt(d.eff)}` : ''}</text>);
+          out.push(<text key={k()} x={X(grip + (parkLeft ? -10 : 10))} y={Y(923 - 60) + fs + 2} fontSize={fs - 2} textAnchor={parkLeft ? 'end' : 'start'} fill={LAYER.chuki.color}>引手FL923</text>);
+        }
       }
     }
-    const ly = it.lp === 'top' ? Y(y1) + fs + 2 : it.lp === 'bottom' ? Y(y0) - 4 : Y((y0 + y1) / 2) + 4;
+    const ly = it.kind === 'hinged' || it.kind === 'sliding' ? Y((y1 - 24) * 0.85) : it.lp === 'top' ? Y(y1) + fs + 2 : it.lp === 'bottom' ? Y(y0) - 4 : Y((y0 + y1) / 2) + 4;
     if (it.label && on('moji') && w * sc > 24) out.push(<text key={k()} x={X(x + Math.min(w, W) / 2)} y={ly} fontSize={fs - 1} textAnchor="middle" fill={c ?? LAYER[it.layer].color}>{it.label}</text>);
     for (const [ref, v] of [[it.y0, y0], [it.y1, y1]] as const) {
       const p = refPath(ref);
@@ -118,6 +148,7 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
       const ty = Math.min(py + 4, lastY - fs - 1);
       lastY = ty;
       const chg = lv.path ? changed.has(lv.path) : false;
+      if (lv.path && S.tmp?.includes(lv.path)) lv.label += '※仮';
       out.push(<text key={k()} x={xr + 8} y={ty} fontSize={fs} fill={chg ? MARK.changed : LAYER[lv.layer].color} fontWeight={chg ? 500 : 400}
         onClick={lv.path ? () => onEdit(lv.path!) : undefined} style={{ cursor: lv.path ? 'pointer' : undefined }}>{lv.label}</text>);
     }
@@ -125,6 +156,8 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     out.push(<line key={k()} x1={X(0)} y1={yb} x2={X(W)} y2={yb} {...st('sunpo')} />);
     out.push(<line key={k()} x1={X(0)} y1={yb - 4} x2={X(0)} y2={yb + 4} {...st('sunpo')} />);
     out.push(<line key={k()} x1={X(W)} y1={yb - 4} x2={X(W)} y2={yb + 4} {...st('sunpo')} />);
+    out.push(<text key={k()} x={X(0)} y={yb + fs + 4} fontSize={fs - 1} fill={LAYER.moji.color}>← {leftName}</text>);
+    out.push(<text key={k()} x={X(W)} y={yb + fs + 4} fontSize={fs - 1} textAnchor="end" fill={LAYER.moji.color}>{rightName} →</text>);
     out.push(<text key={k()} x={X(W / 2)} y={yb + fs + 4} fontSize={fs} textAnchor="middle" fill={changed.has(wPath) ? MARK.changed : LAYER.sunpo.color}
       onClick={() => onEdit(wPath)} style={{ cursor: 'pointer' }}>壁の長さ {fmt(W)}</text>);
     // 幅が参照（建具・ユニット）の物は、その幅も下に出してタップで直せるようにする
@@ -132,7 +165,7 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     for (const it of e.items) {
       const p = refPath(it.w);
       if (!p) continue;
-      const x = hv(S, it.x), w = hv(S, it.w);
+      const w = hv(S, it.w), x = xOf(hv(S, it.x), w);
       const y2 = yb + (fs + 6) * row + fs;
       out.push(<text key={k()} x={X(x + Math.min(w, W) / 2)} y={y2} fontSize={fs - 1} textAnchor="middle" fill={x + w > W + 0.5 ? MARK.ng : changed.has(p) ? MARK.changed : LAYER[it.layer].color}
         onClick={() => onEdit(p)} style={{ cursor: 'pointer' }}>{it.label} W{fmt(w)}{x + w > W + 0.5 ? `（${fmt(x + w - W)}はみ出す）` : ''}</text>);
