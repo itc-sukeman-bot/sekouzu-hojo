@@ -237,6 +237,15 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
             <table><tbody>{Object.entries((st.v1?.S ?? st.v2!.S).walls).map(([k, w]) => <tr key={k}><td>{k}</td><td>{w.n}</td><td className="r num">{w.t}</td></tr>)}</tbody></table>
             {st.v2 ? (
               <>
+                <h3>仕様・品番（承認図・見積から）</h3>
+                <div className="specs">
+                  {[...st.v2.S.doors, ...st.v2.S.units, ...st.v2.S.fix].filter((x) => x.spec?.length).map((x) => (
+                    <div key={x.n}><b>{x.n}</b><ul>{x.spec!.map((t, j) => <li key={j}>{t}</li>)}</ul></div>
+                  ))}
+                  {(st.v2.S.specs ?? []).map((x) => (
+                    <div key={x.room}><b>{x.room}</b><ul>{x.items.map((t, j) => <li key={j}>{t}</li>)}</ul></div>
+                  ))}
+                </div>
                 <h3>図面から読めず仮に置いた値</h3>
                 <ul className="plain">{st.v2.S.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
                 <p className="hint">起こした図面：{st.v2.S.source}</p>

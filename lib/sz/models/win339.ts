@@ -20,6 +20,7 @@ export const WIN339: BandsModel = {
     '洋室の奥行き 4,680 は図面左の寸法（2,100＋2,215＋365）。右の寸法 4,780 とは 100 違う',
     'CH1,972 は図面の玄関付近の表記。扉の位置の天井高は実測で確認',
     '廊下の有効幅の基準 750 は一般値（事業主のルールがあれば差し替え）',
+    '引戸は南半分が開口、北へ引き込むと仮定。UB折戸は浴室の南東（洗面室側）、浴槽は西側・幅700と仮定（承認図で確認）',
   ],
   rules: { corridor: 750, downlight: 85, swH: [1100, 1200], closeTol: 20 },
   walls: WALLS,
@@ -93,27 +94,50 @@ export const WIN339: BandsModel = {
   },
   doors: [
     {
-      n: '開き戸 W850（廊下｜洋室）', type: 'hinged', W: 850, H: 2033, wallMin: 59, wallMax: 70,
+      n: '開き戸 W850（廊下｜洋室）', type: 'hinged', W: 850, H: 2033, eff: 778, mik: 90, wallMin: 59, wallMax: 70,
+      hinge: 'end', swing: 'S',
       on: { sep: 'b3', seg: 'cor' }, rooms: ['cor', 'room'],
+      spec: ['LIXIL ラシッサS 標準ドア LHB 透明＋格子 クリエオーク（AC）', '本体 AC-HB055H-MSDN／枠 AC-AH055HL-MBAT（A枠 90幅・壁厚59〜70）',
+        '把手 BE-CM-MAFV スクエアM アイアンブラック（把手位置 FL922）／丁番 BE-0001L-MATM 旗丁番', 'DW793×DH1993、有効開口 A723・B778'],
     },
     {
-      n: '上吊片引戸 W1450（廊下｜洗面室）', type: 'sliding', W: 1450, H: 2033, wallMin: 64, wallMax: 70,
+      n: '上吊片引戸 W1450（廊下｜洗面室）', type: 'sliding', W: 1450, H: 2033, eff: 687, mik: 90, wallMin: 64, wallMax: 70,
+      swing: 'E', slideTo: 'start',
       on: { band: 'b3', seg: 'wsd' }, rooms: ['cor', 'san'],
+      spec: ['LIXIL ラシッサS 上吊 片引戸トイレ LAA クリエオーク（AC）Wソフト', '本体 AC-AA08HJA-MEL9／枠 AC-AH16HJL-MWEZ（A枠 90幅・壁厚64〜70）',
+        '床見切り AC-YC16Z-MWDJ／引手 BE-HGS-MAFW アイアンブラック（引手位置 FL923）', '引戸錠 BE-HDH-MAFY プッシュ表示錠／DW719×DH1983、有効開口 687'],
       note: 'LIXIL施工注意：枠の取付に見込み45以上の木枠、壁材に合板。軽量鉄骨と干渉する所は厚さ40以上の木枠',
+    },
+    {
+      n: 'UB折戸（ドアアングル外法666）', type: 'folding', W: 666, H: 0, wallMin: 0, wallMax: 999,
+      swing: 'N', at: 1760 - 400, unit: true,
+      spec: ['UB付属 折戸：アルミマイト処理（キレイドア）VDY-70020DSR（70）W', 'ドアアングル外法 666'],
+      on: { sep: 'b2', seg: 'ub' }, rooms: ['ub', 'san'],
     },
   ],
   fix: [
-    { n: '造作キッチン W900 D600（下段冷蔵庫）', band: 'b1', seg: 'kit', W: 900, D: 600, along: 'y', at: 'end', side: 'W' },
-    { n: '洗面 390角', room: 'san', W: 390, D: 390, along: 'x', at: 'start', side: 'N' },
-    { n: '便器 INAX BC-110STU', band: 'b3', seg: 's2', W: 400, D: 710, along: 'x', at: 'start', side: 'S' },
-    { n: '洗濯機パン 640', band: 'b3', seg: 's3', W: 640, D: 640, along: 'x', at: 'start', side: 'S' },
+    { n: '造作キッチン W900 D600（下段冷蔵庫）', band: 'b1', seg: 'kit', W: 900, D: 600, along: 'y', at: 'end', side: 'W', shape: 'kitchen',
+      spec: ['水栓 リクシル SF-WM420SYX（JW）／天板 ゴム集成材（メラミン天板仕上げ）', '壁面 タイル貼り／IH用ミニ換気扇（見積計上）／既存撤去・配管接続含む'] },
+    { n: '洗面 390角', room: 'san', W: 390, D: 390, along: 'x', at: 'start', side: 'N', shape: 'basin',
+      spec: ['造作洗面台（幅500以上）：ポストフォーム天板・置き型洗面器・水栓・壁面ミラー（見積）'] },
+    { n: '便器 INAX BC-110STU', band: 'b3', seg: 's2', W: 400, D: 710, along: 'x', at: 'start', side: 'S', shape: 'toilet',
+      spec: ['INAX BC-110STU DT-5500BL／BW1 同等品（洋式トイレからの交換）', 'ウォシュレット Panasonic CH951SWS（電源あり）'] },
+    { n: '洗濯機パン 640', band: 'b3', seg: 's3', W: 640, D: 640, along: 'x', at: 'start', side: 'S', shape: 'washer',
+      spec: ['洗濯機置場新設（配管・電気工事別途）', '□640 防水パン'] },
   ],
   units: [
-    { n: 'UB LIXIL BW-1014LBE', band: 'b2', seg: 'ub', needX: 1480, needY: 1110, needH: 'ubH', floorSL: 189 },
+    { n: 'UB LIXIL BW-1014LBE', band: 'b2', seg: 'ub', needX: 1480, needY: 1110, needH: 'ubH', floorSL: 189, outX: 1450, outY: 1050, tub: { side: 'W', w: 700 },
+      spec: ['LIXIL BW-1014LBE-A+H,RL（承認 2026-11-06）', 'UB内寸 1000×1400×H2005／外寸 1050×1450／据付必要 1110×1480×H2494（SL基準）、UB.FL＝SL+189',
+        '床 FRP 鏡面柄 N86／壁 アクセントパネル HT541・ベース LE301／天井 化粧鋼板 UE103', '浴槽 FRP 953W×493D×470H（BW、ゴム栓）／排水 ABS樹脂製 封水50mm',
+        '水栓 BF-WM147TX-PU（壁付サーモ クロマーレS）／シャワー BF-SL6BG(1.6)-PU/FW1', '換気 UFD-120A（2室換気）／照明 LDA-C1-2A／タオル掛け TB-400E-K', '給水・給湯 Rc1/2 めねじ止め／排水 塩ビ管 VP50／鏡 300×600 追加（承認図に手書き）'] },
   ],
   beams: [
     { n: '洋室 入口側の梁', room: 'room', bottom: 'beamDoor', near: [0] },
     { n: '洋室 窓側の下がり天井', room: 'room', bottom: 'beamWin' },
+  ],
+  specs: [
+    { room: '洋室', items: ['床 フロアタイル（見積：基本料金 27㎡）', '壁・天井 クロス張替え／照明 ライティングレール1本交換', 'エアコン 10畳用（日立 RAS-KJ28系 同等）・ダクトカバー・電源', 'オープンクローゼット 2か所（ハンガーパイプ・集成材棚板）', '火災報知器・分電盤交換（見積）'] },
+    { room: '廊下・キッチン', items: ['給水管 ポリエチレン管に交換（1R、住居内部のみ）', '給排水管切り回し（既存位置）', 'アスベスト解体・撤去・申請費用（見積計上）'] },
   ],
   elevs: [
     {
@@ -125,11 +149,11 @@ export const WIN339: BandsModel = {
     },
     {
       key: 'D', name: '廊下 南面（洋室の扉）', room: 'cor', width: { band: 'b3', seg: 'cor' },
-      items: [{ layer: 'tategu', label: '開き戸', x: 5, w: 'd:0:W', y0: 0, y1: 'd:0:H' }],
+      items: [{ layer: 'tategu', label: '開き戸', kind: 'hinged', x: 5, w: 'd:0:W', y0: 0, y1: 'd:0:H' }],
     },
     {
       key: 'S', name: '廊下 西面（洗面室の引戸）', room: 'cor', width: { band: 'b3' },
-      items: [{ layer: 'tategu', label: '上吊片引戸', x: 0, w: 'd:1:W', y0: 0, y1: 'd:1:H' }],
+      items: [{ layer: 'tategu', label: '上吊片引戸', kind: 'sliding', x: 0, w: 'd:1:W', y0: 0, y1: 'd:1:H' }],
     },
     {
       key: 'U', name: '浴室（UB）', room: 'ub', width: { band: 'b2', seg: 'ub' },

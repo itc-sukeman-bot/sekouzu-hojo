@@ -2,7 +2,7 @@
  * レイヤーごとの色と線（すけまん指定 2026-11-29：全部細線、レイヤーで色分け）。
  * レイヤー名は DXF 出力（gen_sheet.py）と同じ。線は画面上で常に細い（拡大しても太らない）。
  */
-export type LayerId = 'kijun' | 'kabe' | 'yuka' | 'tategu' | 'kigu' | 'denki' | 'moji' | 'sunpo' | 'kutai';
+export type LayerId = 'kijun' | 'kabe' | 'yuka' | 'tategu' | 'kigu' | 'denki' | 'moji' | 'chuki' | 'sunpo' | 'kutai';
 
 export interface Layer { id: LayerId; dxf: string; name: string; color: string; w: number; dash?: string }
 
@@ -14,7 +14,8 @@ export const LAYERS: Layer[] = [
   { id: 'denki', dxf: '5_電気', name: '電気', color: '#b0309b', w: 0.55 },
   { id: 'kutai', dxf: 'K_躯体', name: '躯体・梁', color: '#d23c3c', w: 0.55, dash: '5 3' },
   { id: 'sunpo', dxf: '7_寸法', name: '寸法', color: '#6f6f6f', w: 0.45 },
-  { id: 'moji', dxf: '6_文字', name: '文字', color: '#333333', w: 0 },
+  { id: 'moji', dxf: '6_文字', name: '部屋名', color: '#333333', w: 0 },
+  { id: 'chuki', dxf: '6_注記', name: '注記（寸法・品番）', color: '#0f6e6e', w: 0 },
   { id: 'kijun', dxf: '0_基準', name: '基準線', color: '#a8a8a8', w: 0.4, dash: '8 2 2 2' },
 ];
 

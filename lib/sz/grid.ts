@@ -22,18 +22,31 @@ export interface Band {
 }
 export interface Room { id: string; n: string; ch: string; floor?: string; wet?: boolean; corridor?: boolean; noCeil?: boolean }  // floor は床構成を持つ h のキー
 export interface BDoor {
-  n: string; type: 'hinged' | 'sliding';
+  n: string; type: 'hinged' | 'sliding' | 'folding';
   W: number; H: number;
+  eff?: number;                                  // 有効開口（承認図の値）
+  mik?: number;                                  // 枠見込み
+  hinge?: 'start' | 'end';                       // 開き戸の吊元：壁の始まり側（西／北）か終わり側（東／南）
+  swing?: 'N' | 'S' | 'E' | 'W';                 // 開き戸が開く側・引戸の扉がある側
+  slideTo?: 'start' | 'end';                     // 引戸を引き込む向き
+  at?: number;                                   // 開口の中心（区間の始まりから。無ければ真ん中）
+  unit?: boolean;                                // UBの扉など：壁厚・高さは見ない
+  spec?: string[];                               // 品番・仕様（承認図から）
   wallMin: number; wallMax: number;              // メーカーの対象壁厚
   on: { sep: string; seg: string } | { band: string; seg: string };  // sep＝帯の下の壁、band＝縦の壁区間
   rooms: [string, string];                       // 両側の部屋（天井高・梁を見る）
   note?: string;
 }
 /** 器具。band＋seg なら区間の中、room なら部屋全体の中に置く。along＝幅の向き、at＝寄せる側 */
-export interface BFix { n: string; band?: string; seg?: string; room?: string; W: number; D: number; along: 'x' | 'y'; at: 'start' | 'end'; side: 'N' | 'S' | 'E' | 'W' }
-export interface BUnit { n: string; band: string; seg: string; needX: number; needY: number; needH: string; floorSL: number }
+export interface BFix { n: string; band?: string; seg?: string; room?: string; W: number; D: number; along: 'x' | 'y'; at: 'start' | 'end'; side: 'N' | 'S' | 'E' | 'W'; shape?: 'kitchen' | 'toilet' | 'basin' | 'washer' | 'box'; spec?: string[] }
+export interface BUnit {
+  n: string; band: string; seg: string; needX: number; needY: number; needH: string; floorSL: number;
+  outX?: number; outY?: number;                  // UB外寸（据付必要寸法の内側に描く）
+  tub?: { side: 'N' | 'S' | 'E' | 'W'; w: number };   // 浴槽（どの壁側に、幅）
+  spec?: string[];
+}
 export interface BBeam { n: string; room: string; bottom: string; near?: number[] }   // near＝下を通る建具の番号
-export interface ElevItem { layer: 'kigu' | 'tategu' | 'denki' | 'kutai'; label?: string; lp?: 'top' | 'mid' | 'bottom'; x: number | string; w: number | string; y0: number | string; y1: number | string }
+export interface ElevItem { layer: 'kigu' | 'tategu' | 'denki' | 'kutai'; label?: string; lp?: 'top' | 'mid' | 'bottom'; kind?: 'hinged' | 'sliding' | 'box'; x: number | string; w: number | string; y0: number | string; y1: number | string }
 export interface BElev {
   key: string; name: string; room: string;
   width: { band: string; seg?: string } ;        // seg あり＝区間の幅、なし＝帯の奥行き
@@ -58,6 +71,8 @@ export interface BandsModel {
   units: BUnit[];
   beams: BBeam[];
   elevs: BElev[];
+  /** 見積・仕様書から拾った、図に描かない仕様（部屋ごと） */
+  specs?: { room: string; items: string[] }[];
 }
 
 const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
@@ -100,9 +115,9 @@ export function planValueB(base: BandsModel, path: string): number | string | nu
 export function pathLabelB(base: BandsModel, path: string): string {
   const p = path.split('.');
   const band = base.bands.find((b) => b.id === p[1]);
-  const D: Record<string, string> = { W: '枠外W', H: '枠外H', wallMin: '対象壁厚 最小', wallMax: '対象壁厚 最大', type: '種類' };
+  const D: Record<string, string> = { W: '枠外W', H: '枠外H', eff: '有効開口', wallMin: '対象壁厚 最小', wallMax: '対象壁厚 最大', type: '種類' };
   const F: Record<string, string> = { W: '幅', D: '奥行き' };
-  const U: Record<string, string> = { needX: '据付 必要（東西）', needY: '据付 必要（南北）', floorSL: '床の高さ SL+' };
+  const U: Record<string, string> = { needX: '据付 必要（東西）', needY: '据付 必要（南北）', floorSL: '床の高さ SL+', outX: '外寸（東西）', outY: '外寸（南北）' };
   switch (p[0]) {
     case 'm': return `${band?.name}・${band?.segs.find((x) => x.id === p[2])?.l ?? p[2]}`;
     case 'mh': return `${band?.name}・奥行き`;
@@ -270,6 +285,7 @@ export function checksB(S: BandsModel): Check[] {
       wallT = sx ? sx.x1 - sx.x0 : 0;
     }
     add(d.W <= len ? 'ok' : 'ng', `${d.n} 開口幅`, `枠外W${f(d.W)}／壁の長さ${f(len)}`, d.W <= len ? '' : `W${f(len)}以下に詰めて発注するか、壁を${f(d.W - len)}広げる`, zone);
+    if (d.unit) return;
     const okT = wallT >= d.wallMin && wallT <= d.wallMax;
     add(okT ? 'ok' : 'ng', `${d.n} 壁厚`, `壁${f(wallT)}／対象壁厚${f(d.wallMin)}〜${f(d.wallMax)}`, okT ? '' : '対象壁厚に入る壁構成に変えるか、枠の型を変える', zone);
     const lims = d.rooms.map((r) => ({ r, c: ch(r) }));
@@ -304,9 +320,9 @@ export function listRowsB(S: BandsModel): { group: string; paths: string[] }[] {
   return [
     ...S.bands.map((b) => ({ group: `${b.name}`, paths: [`mh.${b.id}`, ...b.segs.map((s) => (s.k === 'wall' ? `wt.${b.id}.${s.id}` : `m.${b.id}.${s.id}`)), ...(b.sep ? [`ws.${b.id}`] : [])] })),
     { group: '高さ・躯体・床', paths: Object.keys(S.h).map((k) => `h.${k}`) },
-    { group: '建具', paths: S.doors.flatMap((_, i) => ['W', 'H', 'wallMin', 'wallMax'].map((k) => `d.${i}.${k}`)) },
+    { group: '建具', paths: S.doors.flatMap((d, i) => (d.unit ? ['W'] : ['W', 'H', 'eff', 'wallMin', 'wallMax']).map((k) => `d.${i}.${k}`)) },
     { group: '器具', paths: S.fix.flatMap((_, i) => ['W', 'D'].map((k) => `fx.${i}.${k}`)) },
-    { group: 'ユニット', paths: S.units.flatMap((_, i) => ['needX', 'needY', 'floorSL'].map((k) => `u.${i}.${k}`)) },
+    { group: 'ユニット', paths: S.units.flatMap((_, i) => ['needX', 'needY', 'outX', 'outY', 'floorSL'].map((k) => `u.${i}.${k}`)) },
   ];
 }
 

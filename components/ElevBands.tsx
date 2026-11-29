@@ -77,6 +77,23 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
     const c = bad || over ? MARK.ng : undefined;
     if (y1 - y0 < 1) out.push(<line key={k()} x1={X(x)} y1={Y(y0)} x2={X(x + w)} y2={Y(y0)} {...st(it.layer, c)} />);
     else out.push(<rect key={k()} x={X(x)} y={Y(y1)} width={w * sc} height={(y1 - y0) * sc} {...st(it.layer, c, it.layer === 'kutai' ? '5 3' : undefined)} />);
+    // 建具の中身：枠（見付24）・扉・把手（FL922前後）。引戸は閉じた扉と引き込み先、上吊レール
+    if (it.kind === 'hinged' || it.kind === 'sliding') {
+      const J = 24, ih = y1 - J;
+      out.push(<rect key={k()} x={X(x + J)} y={Y(ih)} width={(w - J * 2) * sc} height={ih * sc} {...st(it.layer, c)} />);
+      if (it.kind === 'hinged') {
+        // 吊元は斜線の頂点側（左）、把手は反対側
+        out.push(<line key={k()} x1={X(x + w - J - 60)} y1={Y(922)} x2={X(x + w - J - 60)} y2={Y(922 - 120)} {...st(it.layer, c)} />);
+        out.push(<polyline key={k()} points={`${X(x + w - J)},${Y(ih)} ${X(x + J + 20)},${Y(ih / 2)} ${X(x + w - J)},${Y(0)}`} {...st(it.layer, c, '3 3')} />);
+        if (on('chuki')) out.push(<text key={k()} x={X(x + J + 30)} y={Y(ih) + fs + 4} fontSize={fs - 2} fill={LAYER.chuki.color}>吊元</text>);
+      } else {
+        const half = (w - J * 2) / 2;
+        out.push(<line key={k()} x1={X(x + J + half)} y1={Y(ih)} x2={X(x + J + half)} y2={Y(0)} {...st(it.layer, c, '3 2')} />);
+        out.push(<line key={k()} x1={X(x + J + half + 60)} y1={Y(923 + 60)} x2={X(x + J + half + 60)} y2={Y(923 - 60)} {...st(it.layer, c)} />);
+        out.push(<line key={k()} x1={X(x)} y1={Y(ih - 40)} x2={X(x + w)} y2={Y(ih - 40)} {...st(it.layer, c, '1 2')} />);
+        if (on('chuki')) out.push(<text key={k()} x={X(x + J + half / 2)} y={Y(ih / 2) + 4} fontSize={fs - 2} textAnchor="middle" fill={LAYER.chuki.color}>引き込み</text>);
+      }
+    }
     const ly = it.lp === 'top' ? Y(y1) + fs + 2 : it.lp === 'bottom' ? Y(y0) - 4 : Y((y0 + y1) / 2) + 4;
     if (it.label && on('moji') && w * sc > 24) out.push(<text key={k()} x={X(x + Math.min(w, W) / 2)} y={ly} fontSize={fs - 1} textAnchor="middle" fill={c ?? LAYER[it.layer].color}>{it.label}</text>);
     for (const [ref, v] of [[it.y0, y0], [it.y1, y1]] as const) {
@@ -125,13 +142,35 @@ function Wall({ elevKey, S, A, changed, visible, onEdit }: Props) {
 
   const rows = e.items.filter((it) => refPath(it.w)).length;
   const H2 = Hh + rows * (fs + 6);
+  // この面に出てくる建具・ユニット・器具の品番・仕様
+  const specs: { n: string; items: string[] }[] = [];
+  for (const it of e.items) for (const ref of [it.w, it.y1]) {
+    if (typeof ref !== 'string') continue;
+    const p = ref.split(':');
+    const src = p[0] === 'd' ? S.doors[+p[1]] : p[0] === 'u' ? S.units[+p[1]] : undefined;
+    if (src?.spec && !specs.some((x) => x.n === src.n)) specs.push({ n: src.n, items: src.spec });
+  }
+  const gr = g.room[e.room];
+  for (const f of S.fix) {
+    const inRoom = f.room === e.room || (f.band && f.seg && (g.band[f.band]?.seg[f.seg]?.s.room ?? f.seg) === e.room);
+    if (inRoom && f.spec && gr) specs.push({ n: f.n, items: f.spec });
+  }
   return (
-    <div ref={box} className="fig">
-      <svg width={Wpx} height={H2} viewBox={`0 0 ${Wpx} ${H2}`} role="img" aria-label={`展開図 ${e.name}`}>
-        <rect x={0} y={0} width={Wpx} height={H2} fill="#fff" />
-        {out}
-      </svg>
-    </div>
+    <>
+      <div ref={box} className="fig">
+        <svg width={Wpx} height={H2} viewBox={`0 0 ${Wpx} ${H2}`} role="img" aria-label={`展開図 ${e.name}`}>
+          <rect x={0} y={0} width={Wpx} height={H2} fill="#fff" />
+          {out}
+        </svg>
+      </div>
+      {specs.length && on('chuki') ? (
+        <div className="specs">
+          {specs.map((x) => (
+            <div key={x.n}><b>{x.n}</b><ul>{x.items.map((t, j) => <li key={j}>{t}</li>)}</ul></div>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }
 

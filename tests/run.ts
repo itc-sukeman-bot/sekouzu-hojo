@@ -78,7 +78,7 @@ import { WIN339 } from '../lib/sz/models/win339';
 import { applyB, checksB, geoB } from '../lib/sz/grid';
 const wb = (ov: Overrides) => checksB(applyB(WIN339, ov));
 const wA = wb({});
-eq('ウィン青山 件数', count(wA), { ng: 4, wa: 4, ok: 14 });
+eq('ウィン青山 件数', count(wA), { ng: 4, wa: 4, ok: 15 });
 eq('ウィン青山 NG', wA.filter((a) => a.lv === 'ng').map((a) => a.t), [
   'UB LIXIL BW-1014LBE 据付寸法', '開き戸 W850（廊下｜洋室） 高さ', '上吊片引戸 W1450（廊下｜洗面室） 開口幅', '上吊片引戸 W1450（廊下｜洗面室） 高さ']);
 eq('帯の幅がそろう', Object.values(geoB(WIN339).band).map((b) => b.sum), [2745, 2745, 2745, 2745]);

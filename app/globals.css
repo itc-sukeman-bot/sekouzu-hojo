@@ -114,3 +114,7 @@ input.big{font-size:22px;padding:10px 12px}
 .zoom{display:flex;gap:4px;justify-content:flex-end;margin-bottom:6px}
 .zoom button{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer}
 .zoom button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.specs{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.specs>div{background:var(--surface);border:1px solid var(--line-soft);border-radius:6px;padding:7px 10px;font-size:12px}
+.specs b{font-weight:500;font-size:13px}
+.specs ul{margin:3px 0 0;padding-left:16px;color:var(--ink-dim)}
