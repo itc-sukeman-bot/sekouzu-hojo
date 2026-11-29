@@ -12,6 +12,7 @@ import { DEDICATED, doorNo, elecPos, fixRect, geoB, hv, type BandsModel, type BD
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
+import { elecSuffix, elecSymbol } from './ElecSymbol';
 
 interface Props {
   S: BandsModel; A: Check[];
@@ -271,53 +272,57 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev }: Pr
     }
   }
 
-  // ── 電気（記号は画面で一定の大きさ。壁の器具は壁から少し内側に）
+  // ── 電気（記号は電灯コンセント図の凡例にならう。大きさは画面で一定、壁の器具は壁に付ける）
   const elecSeen: Record<string, number> = {};
-  if (on('denki')) (S.elec ?? []).forEach((el, ei) => {
-    const p0 = elecPos(g, el);
-    if (!p0) return;
-    const inset = 90;
-    const p = el.side === 'N' ? { x: p0.x, y: p0.y + inset } : el.side === 'S' ? { x: p0.x, y: p0.y - inset } : el.side === 'W' ? { x: p0.x + inset, y: p0.y } : el.side === 'E' ? { x: p0.x - inset, y: p0.y } : p0;
-    const cx = X(p.x), cy = Y(p.y);
-    const C = ngT.some((t) => t.startsWith(el.n)) ? MARK.ng : LAYER.denki.color;
-    const sw = { stroke: C, strokeWidth: 0.7, fill: 'none', vectorEffect: 'non-scaling-stroke' as const };
-    const tp = { onClick: () => onEdit(`e.${ei}.at`), style: { cursor: 'pointer' } };
-    // 同じ所に器具が重なるとき（高さ違い）は文字を下へずらす。東の壁の器具は文字を左へ
-    const key = `${Math.round(cx)}_${Math.round(cy)}`;
-    const nth = (elecSeen[key] = (elecSeen[key] ?? -1) + 1);
-    const lab = (t: string, dx = 7, dy = 3) => {
-      if (!on('chuki')) return;
-      const left = el.side === 'E';
-      top.push(<text key={k()} x={left ? cx - Math.abs(dx) : cx + dx} y={cy + dy + nth * 11} fontSize={Math.max(8, fsS - 2)} textAnchor={left ? 'end' : 'start'} fill={C} {...tp}>{t}</text>);
+  if (on('denki')) {
+    const E = S.elec ?? [];
+    const at = (el: (typeof E)[number]) => {
+      const p0 = elecPos(g, el);
+      if (!p0) return null;
+      const r = 5 / sc;   // 記号の半径ぶん内側（壁の面に記号の縁が付く）
+      return el.side === 'N' ? { x: p0.x, y: p0.y + r } : el.side === 'S' ? { x: p0.x, y: p0.y - r } : el.side === 'W' ? { x: p0.x + r, y: p0.y } : el.side === 'E' ? { x: p0.x - r, y: p0.y } : p0;
     };
-    const hT = el.h != null ? ` H${fmt(el.h)}` : '';
-    switch (el.k) {
-      case 'outlet': case 'outletE': case 'outlet200': {
-        top.push(<circle key={k()} cx={cx} cy={cy} r={4} {...sw} fill="#fff" {...tp} />);
-        const v = el.side === 'N' || el.side === 'S';
-        top.push(<line key={k()} x1={v ? cx - 4 : cx} y1={v ? cy : cy - 4} x2={v ? cx + 4 : cx} y2={v ? cy : cy + 4} {...sw} />);
-        lab(`${el.cnt ?? 1}${el.k === 'outletE' ? 'E' : ''}${el.k === 'outlet200' ? ' 200V' : ''}${DED(el.n) ? ' 専' : ''}${hT}`);
-        break;
-      }
-      case 'switch': top.push(<circle key={k()} cx={cx} cy={cy} r={3} fill={C} {...tp} />); lab(`S${el.cnt ?? ''}${hT}`); break;
-      case 'light': top.push(<circle key={k()} cx={cx} cy={cy} r={6} {...sw} {...tp} />, <path key={k()} d={`M${cx - 4} ${cy - 4}L${cx + 4} ${cy + 4}M${cx + 4} ${cy - 4}L${cx - 4} ${cy + 4}`} {...sw} />); break;
-      case 'rail': top.push(<line key={k()} x1={cx} y1={cy} x2={cx} y2={Y(p.y + (el.len ?? 1000))} stroke={C} strokeWidth={2} {...tp} />); lab('レール', 5, (Y(p.y + (el.len ?? 1000)) - cy) / 2); break;
-      case 'smoke': top.push(<circle key={k()} cx={cx} cy={cy} r={6} {...sw} {...tp} />, <circle key={k()} cx={cx} cy={cy} r={3} {...sw} />); lab('警報器', 8); break;
-      case 'tv': top.push(<circle key={k()} cx={cx} cy={cy} r={5} {...sw} fill="#fff" {...tp} />, <circle key={k()} cx={cx} cy={cy} r={2} fill={C} />); lab(`TV${hT}`); break;
-      case 'lan': top.push(<rect key={k()} x={cx - 4} y={cy - 4} width={8} height={8} {...sw} fill="#fff" {...tp} />); lab(`LAN${hT}`); break;
-      case 'ac': {
+    // 配線（スイッチ → 照明）：細い実線
+    for (const el of E) {
+      if (!el.sw) continue;
+      const s0 = E.find((x) => x.id === el.sw);
+      const a1 = at(el), a0 = s0 ? at(s0) : null;
+      if (!a1 || !a0) continue;
+      const mx = (a0.x + a1.x) / 2, my = (a0.y + a1.y) / 2, bend = 0.18;
+      const qx = mx - (a1.y - a0.y) * bend, qy = my + (a1.x - a0.x) * bend;
+      out.push(<path key={k()} d={`M${X(a0.x)} ${Y(a0.y)} Q${X(qx)} ${Y(qy)} ${X(a1.x)} ${Y(a1.y)}`} stroke={LAYER.denki.color} strokeWidth={0.5} fill="none" opacity={0.7} vectorEffect="non-scaling-stroke" />);
+    }
+    E.forEach((el, ei) => {
+      const p = at(el);
+      if (!p) return;
+      const cx = X(p.x), cy = Y(p.y);
+      const C = ngT.some((t) => t.startsWith(el.n)) ? MARK.ng : LAYER.denki.color;
+      const tp = { onClick: () => onEdit(`e.${ei}.at`), style: { cursor: 'pointer' } };
+      if (el.k === 'ac') {
         const v = el.side === 'E' || el.side === 'W';
         const [w, d] = v ? [L(250), L(800)] : [L(800), L(250)];
-        top.push(<rect key={k()} x={cx - w / 2} y={cy - d / 2} width={w} height={d} {...sw} {...tp} />);
-        lab(`AC 下端${fmt(el.h ?? 0)}`, -w / 2 - 2, -d / 2 - 3);
-        break;
+        const ox = el.side === 'E' ? -w / 2 + 5 : el.side === 'W' ? w / 2 - 5 : 0, oy = el.side === 'S' ? -d / 2 + 5 : el.side === 'N' ? d / 2 - 5 : 0;
+        top.push(<rect key={k()} x={cx + ox - w / 2} y={cy + oy - d / 2} width={w} height={d} stroke={C} strokeWidth={0.7} fill="#fff" vectorEffect="non-scaling-stroke" {...tp} />);
+        top.push(<text key={k()} x={cx + ox} y={cy + oy + 3} fontSize={8} textAnchor="middle" fill={C}>AC</text>);
+      } else if (el.k === 'rail') {
+        top.push(<line key={k()} x1={cx} y1={cy} x2={cx} y2={Y(p.y + (el.len ?? 1000))} stroke={C} strokeWidth={2.2} {...tp} />);
+      } else {
+        top.push(<g key={k()} {...tp}>{elecSymbol(el, cx, cy, C, k)}</g>);
       }
-      case 'panel': top.push(<rect key={k()} x={cx - 3} y={cy - L(200)} width={6} height={L(400)} fill={C} opacity={0.35} stroke={C} strokeWidth={0.6} {...tp} />); lab(`分電盤${hT}`); break;
-      case 'fan': top.push(<rect key={k()} x={cx - 5} y={cy - 5} width={10} height={10} {...sw} {...tp} />, <path key={k()} d={`M${cx - 5} ${cy - 5}L${cx + 5} ${cy + 5}M${cx + 5} ${cy - 5}L${cx - 5} ${cy + 5}`} {...sw} />); lab(el.n.includes('浴室乾燥') ? '浴乾' : '換気扇'); break;
-      case 'intercom': top.push(<rect key={k()} x={cx - 4} y={cy - 5} width={8} height={10} {...sw} {...tp} />); lab(`ｲﾝﾀｰﾎﾝ${hT}`); break;
-      case 'ctrl': top.push(<rect key={k()} x={cx - 3} y={cy - 3} width={6} height={6} fill={C} {...tp} />); lab(`ﾘﾓｺﾝ${hT}`, 5, -4); break;
-    }
-  });
+      if (!on('chuki')) return;
+      // 添え字と高さ（標準と違う高さだけ H= を出す）。同じ所に重なる器具は文字を下へ
+      const key = `${Math.round(cx)}_${Math.round(cy)}`;
+      const nth = (elecSeen[key] = (elecSeen[key] ?? -1) + 1);
+      const std = el.k === 'switch' || el.k === 'ctrl' || el.k === 'intercom' ? 1200 : el.k.startsWith('outlet') || el.k === 'tv' || el.k === 'lan' || el.k === 'tel' ? 250 : null;
+      const hT = el.h != null && el.h !== std && el.k !== 'ac' ? `H=${el.h}` : '';
+      const name = el.k === 'lan' ? 'LAN' : el.k === 'rail' ? 'レール' : el.k === 'ac' ? `下端H=${el.h}` : el.k === 'panel' ? '分電盤' : el.k === 'fan' ? (el.n.includes('浴室乾燥') ? '浴乾' : '換気扇') : '';
+      const t = [elecSuffix(el), name, hT].filter(Boolean).join(' ') + (DED(el.n) && el.k.startsWith('outlet') ? ' 専用' : '');
+      if (!t.trim()) return;
+      const left = el.side === 'E';
+      const dx = el.k === 'switch' ? 5 + ((el.cnt ?? 1) - 1) * 3 : el.k === 'ac' ? 0 : 8;
+      top.push(<text key={k()} x={left ? cx - dx : cx + dx} y={cy + (el.k === 'ac' ? -L(420) : 3) + nth * 10} fontSize={Math.max(8, fsS - 2)} textAnchor={left ? 'end' : 'start'} fill={C} {...tp}>{t}</text>);
+    });
+  }
 
   // ── 方位（北が上）
   top.push(

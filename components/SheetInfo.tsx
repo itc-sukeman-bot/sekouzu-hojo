@@ -6,6 +6,8 @@
 import { ELEC_NAME, doorNo, hv, type BandsModel } from '../lib/sz/grid';
 import { fmt } from '../lib/sz/checks';
 import { LAYER, MARK } from '../lib/sz/layers';
+import { elecSymbol } from './ElecSymbol';
+import type { BElec } from '../lib/sz/grid';
 
 const SIDE: Record<string, string> = { N: '北', S: '南', E: '東', W: '西' };
 
@@ -19,13 +21,14 @@ export function TitleBlock({ S, sheet }: { S: BandsModel; sheet: string }) {
         上と右の小さい数字は<b>基準墨からの累積</b>：{dt ? <>{dt.xName}、{dt.yName}</> : 'X0＝西端、Y0＝北端'}。墨は基準墨から追い出す（区間を足していかない）。
         <b>※仮</b>＝図面から読めず仮に置いた値（実測してから使う）。
       </div>
+      {S.elec?.length ? <ElecLegend /> : null}
       <div className="legend">
         <span><svg width="22" height="10"><rect x="1" y="1" width="20" height="8" fill="url(#lgW)" stroke={LAYER.kabe.color} strokeWidth="0.7" /><defs><pattern id="lgW" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3" stroke={LAYER.kabe.color} strokeWidth="0.4" /></pattern></defs></svg>新設の間仕切壁</span>
         <span><svg width="22" height="10"><rect x="1" y="1" width="20" height="8" fill="none" stroke={LAYER.kutai.color} strokeWidth="0.7" strokeDasharray="2 2" /></svg>既存躯体・PS（触らない）</span>
         <span><svg width="22" height="10"><rect x="1" y="1" width="20" height="8" fill="none" stroke={LAYER.kutai.color} strokeWidth="0.7" strokeDasharray="6 3" /></svg>梁・下がり天井（上にある）</span>
         <span><svg width="22" height="10"><line x1="1" y1="5" x2="21" y2="5" stroke={LAYER.kijun.color} strokeWidth="0.8" strokeDasharray="8 2 2 2" /></svg>基準墨</span>
         <span><svg width="20" height="12"><polygon points="16,6 6,1 6,11" fill="#333" /><circle cx="7" cy="6" r="5" fill="#fff" stroke="#333" strokeWidth="0.5" /></svg>展開図の記号（三角が見る向き）</span>
-        <span style={{ color: LAYER.denki.color, whiteSpace: 'normal' }}>電気：⦶コンセント（数字＝口数、E＝アース、専＝専用回路）●S スイッチ ⊗ 照明 ◎TV □LAN ⊠ 換気扇 H＝FLからの高さ</span>
+
         <span><i style={{ background: MARK.changed }} />実測で変えた所</span>
         <span><i style={{ background: MARK.ng }} />NG</span>
       </div>
@@ -122,5 +125,30 @@ export function ElecTable({ S }: { S: BandsModel }) {
         </tbody>
       </table>
     </>
+  );
+}
+
+/** 電気の記号凡例（電灯コンセント図の凡例表にならう） */
+const LEG: [Partial<BElec> & Pick<BElec, 'k'>, string, string?][] = [
+  [{ k: 'outlet' }, 'ダブルコンセント'], [{ k: 'outletE', cnt: 1 }, '接地極付', 'E'], [{ k: 'outletE', cnt: 2 }, '接地極付 D', '2E'], [{ k: 'outletWP' }, '防水形', 'WP'],
+  [{ k: 'outletAC' }, 'エアコン用コンセント'], [{ k: 'switch' }, '片切'], [{ k: 'switch', way: 3 }, '3路'], [{ k: 'light', lt: 'DL' }, 'ダウンライト'],
+  [{ k: 'light', lt: 'CL' }, '引掛シーリング'], [{ k: 'light', lt: 'LED' }, 'LED（埋込）'], [{ k: 'lan' }, 'TEL・LANアウトレット'], [{ k: 'tv' }, 'TVユニット壁'],
+  [{ k: 'ctrl' }, '給湯器・浴室乾燥機リモコン', '給／浴乾'], [{ k: 'panel' }, '分電盤'], [{ k: 'intercom' }, 'インターホン親機'], [{ k: 'smoke', sub: 'S' }, '住宅用火災警報器（煙式）'],
+  [{ k: 'fan' }, '換気扇'],
+];
+export function ElecLegend() {
+  let n = 0;
+  const key = () => `l${n++}`;
+  return (
+    <div className="eleg">
+      <b>記号凡例（電気）</b>
+      {LEG.map(([e, label, suf], i) => (
+        <span key={i}>
+          <svg width="26" height="18" aria-hidden>{elecSymbol({ ...e, side: e.k === 'light' || e.k === 'smoke' || e.k === 'fan' ? 'C' : 'S' } as BElec, 12, 10, LAYER.denki.color, key, 5)}</svg>
+          {suf ? <i>{suf}</i> : null}{label}
+        </span>
+      ))}
+      <span>H=○○ は床から器具の中心まで（書いていないものは コンセント250・スイッチ1200）</span>
+    </div>
   );
 }

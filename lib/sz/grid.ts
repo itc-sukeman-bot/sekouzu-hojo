@@ -61,12 +61,18 @@ export interface BElev {
  * 電気。壁の器具は side（部屋のどの壁）と at（その壁の始まり＝西・北の端から）、h（FL から器具の中心）。
  * 天井の器具は side 'C'、at＝部屋の西端から、at2＝北端から。レールは len（at2 から南へ）。
  */
-export type ElecKind = 'outlet' | 'outletE' | 'outlet200' | 'switch' | 'light' | 'rail' | 'panel' | 'intercom' | 'ac' | 'fan' | 'tv' | 'lan' | 'smoke' | 'ctrl';
-export interface BElec { k: ElecKind; n: string; room: string; side: 'N' | 'S' | 'E' | 'W' | 'C'; at: number; at2?: number; len?: number; h?: number; c?: string; cnt?: number; spec?: string }
+export type ElecKind = 'outlet' | 'outletE' | 'outlet200' | 'outletWP' | 'outletAC' | 'tel' | 'switch' | 'light' | 'rail' | 'panel' | 'intercom' | 'ac' | 'fan' | 'tv' | 'lan' | 'smoke' | 'ctrl';
+export interface BElec {
+  k: ElecKind; n: string; room: string; side: 'N' | 'S' | 'E' | 'W' | 'C'; at: number; at2?: number; len?: number; h?: number; c?: string; cnt?: number; spec?: string;
+  way?: 3 | 4;                 // スイッチ：3路・4路
+  lt?: 'DL' | 'CL' | 'LED';    // 照明：ダウンライト・引掛シーリング・LED埋込
+  sub?: string;                // 添え字（リモコンの「給」「浴乾」、火災警報器の S 煙式／H 熱式）
+  id?: string; sw?: string;    // 照明 → どのスイッチ（id）で点けるか（配線を描く）
+}
 export interface BCircuit { id: string; n: string; ded?: boolean; v?: 100 | 200; amp?: number }
 export const ELEC_NAME: Record<ElecKind, string> = {
-  outlet: 'コンセント', outletE: 'コンセント（アース付）', outlet200: 'コンセント 200V', switch: 'スイッチ', light: '照明', rail: 'ライティングレール',
-  panel: '分電盤', intercom: 'インターホン親機', ac: 'エアコン', fan: '換気扇', tv: 'テレビ端子', lan: 'LAN（情報コンセント）', smoke: '住宅用火災警報器', ctrl: 'リモコン・操作盤',
+  outlet: 'ダブルコンセント', outletE: 'コンセント 接地極付', outlet200: 'コンセント 200V', outletWP: 'コンセント 防水形', outletAC: 'エアコン用コンセント', tel: 'TELアウトレット', switch: 'スイッチ（片切）', light: '照明', rail: 'ライティングレール',
+  panel: '分電盤', intercom: 'インターホン親機', ac: 'エアコン', fan: '換気扇', tv: 'TVユニット（壁）', lan: 'LAN（情報コンセント）', smoke: '住宅用火災警報器', ctrl: 'リモコン・操作盤',
 };
 /** 専用回路が要る器具（名前に含まれる語） */
 export const DEDICATED = ['IH', 'エアコン', '浴室乾燥', '洗濯機', '電子レンジ', '食洗機'];
