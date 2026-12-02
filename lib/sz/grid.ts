@@ -78,7 +78,14 @@ const ELEC_CLEAR = new Set(['sw', 'c', 'id', 'spec', 'sub']);
 /** スイッチで点ける器具 */
 export const SW_TARGET: ElecKind[] = ['light', 'rail', 'fan'];
 /** 次のスイッチの記号（sw1, sw2…）・次の回路番号（C1, C2…） */
-export const nextSwId = (E: BElec[]) => `sw${Math.max(0, ...E.map((e) => /^sw(\d+)$/.exec(e.id ?? '')?.[1]).filter(Boolean).map(Number)) + 1}`;
+export const nextSwId = (E: BElec[]) => `sw${Math.max(0, ...E.flatMap((e) => [e.id ?? '', e.sw ?? '']).map((id) => /^sw(\d+)$/.exec(id)?.[1]).filter(Boolean).map(Number)) + 1}`;
+/** 変わったかを見るとき、無いときの値にそろえる（片切＝0・1連・結びなし／回路なし＝'-'） */
+export function normElecB(path: string, v: number | string | null | undefined): string {
+  const f = /^e\.\d+\.(way|cnt|sw|c)$/.exec(path)?.[1];
+  if (!f) return String(v);
+  if (v == null || v === '') return f === 'way' ? '0' : f === 'cnt' ? '1' : '-';
+  return String(v);
+}
 /** 器具が指している回路番号も数える（外した回路の番号を使い回して、残っている器具が黙って入らないように） */
 export const nextCircuitId = (C: BCircuit[], E: BElec[] = []) => `C${Math.max(0, ...[...C.map((c) => c.id), ...E.map((e) => e.c ?? '')].map((id) => /^C(\d+)$/.exec(id)?.[1]).filter(Boolean).map(Number)) + 1}`;
 /** 名前から専用回路か決める（「専用」や DEDICATED の語が入っていれば専用） */

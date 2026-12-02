@@ -47,7 +47,9 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
   const isSw = (e?: BElec) => e?.k === 'switch';
   const isTg = (e?: BElec) => !!e && SW_TARGET.includes(e.k);
   const canLink = (a: number, b: number) => a !== b && !EL[b]?.off && ((isSw(EL[a]) && isTg(EL[b])) || (isTg(EL[a]) && isSw(EL[b])));
-  useEffect(() => { if (!drag) { setLink(null); setSel(null); } }, [drag]);   // 編集モードを出たら選択・結ぶを終える
+  useEffect(() => { if (!drag) { setLink(null); setSel(null); } }, [drag]);
+  // 元に戻すなどで、結んでいる・選んでいる器具が無くなったら終える
+  useEffect(() => { if (link != null && (!EL[link] || EL[link].off)) setLink(null); if (sel != null && (!EL[sel] || EL[sel].off)) setSel(null); });   // 編集モードを出たら選択・結ぶを終える
   // 今と同じ値は送らない（何も変わらない行を履歴に溜めない）。無いときの値：片切＝0、1連、回路なし・結びなし＝'-'
   const eff = (path: string) => {
     const [, i, f] = path.split('.');
@@ -407,7 +409,8 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
     const grip = (key: string, x: number, y: number, spec: DragSpec, w: number, h: number, round = false) => {
       if (link != null && !key.startsWith('ge')) return;   // 結んでいる間は電気の相手だけ押せる
       handles.push(
-        <g key={key} className="grip" data-grip={key} onPointerDown={(ev) => dragger.start(ev, spec)} style={{ cursor: spec.axis === 'x' ? 'ew-resize' : spec.axis === 'y' ? 'ns-resize' : 'move', touchAction: 'none' }}>
+        <g key={key} className={'grip' + (key === `ge${sel}` ? ' on' : '')} data-grip={key} onPointerDown={(ev) => dragger.start(ev, spec)} style={{ cursor: spec.axis === 'x' ? 'ew-resize' : spec.axis === 'y' ? 'ns-resize' : 'move', touchAction: 'none' }}>
+          {round ? <circle className="hit" cx={x} cy={y} r={22} /> : null}
           {round ? <circle cx={x} cy={y} r={Math.max(w, h) / 2} /> : <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={3} />}
         </g>,
       );
@@ -517,7 +520,12 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
       }
       grip(`ge${ei}`, X(px), Y(py), {
         paths: ceil ? [`e.${ei}.at`, `e.${ei}.at2`] : [`e.${ei}.at`], axis: ceil ? 'xy' : hz ? 'x' : 'y', snapX, snapY,
-        onTap: () => (link != null ? linkTap(ei) : setSel(ei)),
+        onTap: () => {
+          if (link != null) { linkTap(ei); return; }
+          setSel(ei);
+          // 選んだ器具が上のパネルに隠れないように（scroll-margin-top の分だけ下に出す）
+          requestAnimationFrame(() => svgRef.current?.querySelector(`[data-grip="ge${ei}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+        },
         calc: (dx, dy) => ceil
           ? [Math.max(0, Math.min(gr.x1 - gr.x0, el.at + dx)), Math.max(0, Math.min(gr.y1 - gr.y0, (el.at2 ?? 0) + dy))]
           : [Math.max(0, Math.min(along, el.at + (hz ? dx : dy)))],
@@ -572,8 +580,8 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
       ) : null}
       {drag && link != null && EL[link] ? (
         <div className="selpop linking" role="status">
-          <b>{isSw(EL[link]) ? `「${elecShort(EL[link])}」で点ける照明・換気扇をタップ（もう一度押すと外す）` : `「${elecShort(EL[link])}」を点けるスイッチをタップ`}</b>
-          <button className="mini primary" onClick={() => { const a = link; setLink(null); setSel(a); }}>終わる</button>
+          <b>{isSw(EL[link]) ? <>「{elecShort(EL[link])}」で点ける照明・換気扇をタップ<small>もう一度タップで外す・結んだ {EL.filter((e) => !e.off && EL[link].id && e.sw === EL[link].id).length}個</small></> : <>「{elecShort(EL[link])}」を点けるスイッチをタップ</>}</b>
+          <button className="mini primary" onClick={() => { const a = link; setLink(null); setSel(a); }}>できた</button>
         </div>
       ) : drag && selEl ? (
         <div className="selpop">
@@ -598,7 +606,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
               <div className="selrow">
                 <span className="lbl">点ける</span>
                 <span className="val">{(() => { const L2 = EL.filter((e) => !e.off && selEl.id && e.sw === selEl.id); return L2.length ? L2.map((e) => e.n).join('・') : 'まだ無し'; })()}</span>
-                <button className="mini primary" onClick={() => { setLink(sel); setSel(null); }}>照明を結ぶ</button>
+                <button className="mini primary" onClick={() => { setLink(sel); setSel(null); }}>点ける物を選ぶ</button>
               </div>
             </>
           ) : isTg(selEl) ? (
@@ -617,10 +625,11 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
               {selEl.c && !(S.circuits ?? []).some((c) => c.id === selEl.c) ? <option value={selEl.c}>{selEl.c}（回路表に無い）</option> : null}
               <option value="+">＋ 新しい回路…</option>
             </select>
+            {(() => { const c = S.circuits?.find((x) => x.id === selEl.c); const others = EL.filter((e) => !e.off && e !== selEl && e.c === selEl.c && !['switch', 'ctrl', 'ac'].includes(e.k)); return c?.ded && (SW_TARGET.includes(selEl.k) && selEl.k !== 'fan' || others.length) ? <span className="warn">⚠ 専用回路です{others.length ? `（ほかに${others.length}個）` : ''}</span> : null; })()}
           </div>
           <div className="selrow">
             <button className="mini" onClick={() => { const i2 = sel!; setSel(null); onEdit(selEl.h != null ? `e.${i2}.h` : `e.${i2}.at`); }}>数字で直す</button>
-            <button className="mini" onClick={() => { const c = { ...selEl, off: undefined, id: isSw(selEl) ? nextSwId(EL) : undefined, sw: selEl.sw, n: selEl.n }; if (c.side === 'C') c.at2 = (c.at2 ?? 0) + 300; else c.at = c.at + 150; setSel(null); commitNew(c); }}>複製（横に150）</button>
+            <button className="mini" onClick={() => { const c = { ...selEl, off: undefined, id: isSw(selEl) ? nextSwId(EL) : undefined, sw: selEl.sw, n: selEl.n }; if (c.side === 'C') c.at2 = (c.at2 ?? 0) + 300; else c.at = c.at + 150; setSel(null); commitNew(c); }}>となりに複製（150mm）</button>
             <button className="mini danger" onClick={() => { if (confirm(`「${selEl.n}」を消します（元に戻すで戻せます）`)) { drag.out.onCommit({ [`e-.${sel}`]: 1 }); } setSel(null); }}>削除</button>
           </div>
         </div>

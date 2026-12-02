@@ -180,6 +180,9 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .editbar .seg button[aria-pressed="true"]{background:#e08a00;color:#fff}
 .grips .grip rect,.grips .grip circle{fill:rgba(224,138,0,.12);stroke:#e08a00;stroke-width:1;stroke-dasharray:3 2}
 .grips .grip:hover rect,.grips .grip:hover circle{fill:rgba(224,138,0,.28)}
+.grips .grip circle.hit{fill:transparent;stroke:none}
+.grips .grip.on circle:not(.hit){fill:rgba(224,138,0,.4);stroke-width:3;stroke-dasharray:none}
+.grips .grip{scroll-margin-top:290px}
 .dragtip{position:fixed;transform:translateX(-50%);background:#222;color:#fff;font-size:12px;padding:4px 8px;border-radius:5px;pointer-events:none;z-index:50;white-space:nowrap;font-variant-numeric:tabular-nums}
 .figwrap{position:relative}
 .palette{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0;font-size:11px}
@@ -191,12 +194,17 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .selpop{flex-direction:column;align-items:stretch;gap:4px;max-width:100%}
 .selpop .selrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .selpop .selrow>b{flex:1;min-width:0;overflow-wrap:anywhere}
-.selpop .lbl{min-width:3.5em;color:#555;font-size:12px}
+.selpop{font-size:14px}
+.selpop .lbl{min-width:3.5em;color:#333;font-size:13px}
 .selpop .val{flex:1;min-width:6em;overflow-wrap:anywhere}
-.selpop .tag{margin-left:6px;padding:1px 6px;border-radius:4px;background:#fff4e5;color:#b35f00;font-weight:normal;font-size:11px}
+.selpop .tag{margin-left:6px;padding:1px 6px;border-radius:4px;background:#fff4e5;color:#b35f00;font-weight:bold;font-size:12px}
 .selpop .mini[aria-pressed="true"]{background:#e08a00;color:#fff;border-color:#e08a00}
 .selpop .mini.primary{border-color:#e08a00;color:#b35f00;font-weight:bold}
 .selpop .mini[aria-pressed]{min-width:44px}
 .selpop select.circ{flex:1;min-width:0;min-height:40px;font-size:14px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 6px}
 .selpop.linking{flex-direction:row;flex-wrap:wrap;align-items:center;background:#fff4e5}
 .selpop.linking b{flex:1;min-width:12em}
+.selpop.linking small{display:block;font-weight:normal;font-size:12px;color:#7a4200}
+.selpop .mini[aria-label="閉じる"]{min-width:44px}
+.selpop .danger{margin-left:auto}
+.selpop .warn{flex-basis:100%;color:#c92a2a;font-size:13px}
