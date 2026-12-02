@@ -129,3 +129,38 @@ eq('足した器具は時刻順に後ろへ', added.elec!.slice(-2).map((e) => e
 eq('足した器具も位置を直せる', applyB(WIN339, { 'e+.a': JSON.stringify({ k: 'switch', n: 'Y', room: 'room', side: 'E', at: 10, h: 1200 }), [`e.${WIN339.elec!.length}.h`]: 1100 }).elec!.at(-1)!.h, 1100);
 console.log(`${pass} passed, ${fail} failed (with add)`);
 if (fail) process.exit(1);
+
+// 13. スイッチ回路（3路・4路・連数・どのスイッチで点けるか・回路番号）
+import { choicesB, nextCircuitId, nextSwId, showElecB } from '../lib/sz/grid';
+const NL = WIN339.elec!.length;
+const lightI = WIN339.elec!.findIndex((e) => e.n === '洋室 スイッチ（レール）') + 1;   // ライティングレール
+const sw5 = WIN339.elec!.findIndex((e) => e.id === 'sw5');
+const plainSw = JSON.stringify({ k: 'switch', n: 'スイッチ', room: 'room', side: 'N', at: 300, h: 1200 });
+const plainDL = JSON.stringify({ k: 'light', n: '照明（DL）', room: 'room', side: 'C', at: 800, at2: 800, lt: 'DL' });
+const s13 = applyB(WIN339, { 'e+.a': plainSw, 'e+.b': plainDL, [`e.${NL}.id`]: 'sw9', [`e.${NL}.way`]: 3, [`e.${NL}.cnt`]: 2, [`e.${NL + 1}.sw`]: 'sw9', [`e.${NL + 1}.c`]: 'C1' });
+eq('足したスイッチに記号・3路・2連', [s13.elec![NL].id, s13.elec![NL].way, s13.elec![NL].cnt], ['sw9', 3, 2]);
+eq('足した照明を足したスイッチで点ける（文字のまま入る）', [s13.elec![NL + 1].sw, s13.elec![NL + 1].c], ['sw9', 'C1']);
+eq('既存の器具も文字で直せる', applyB(WIN339, { [`e.${lightI}.sw`]: 'sw1' }).elec![lightI].sw, 'sw1');
+eq('「-」で結びを外す', applyB(WIN339, { [`e.${lightI}.sw`]: '-' }).elec![lightI].sw, undefined);
+eq('片切に戻す（0）', applyB(WIN339, { [`e.${WIN339.elec!.findIndex((e) => e.way === 3)}.way`]: 0 }).elec!.find((e) => e.id === 'sw1')!.way, undefined);
+eq('4路（文字で来ても数字）', applyB(WIN339, { [`e.${sw5}.way`]: '4' }).elec![sw5].way, 4);
+eq('次の記号', [nextSwId(WIN339.elec!), nextSwId(s13.elec!)], ['sw6', 'sw10']);
+eq('次の回路番号', nextCircuitId(WIN339.circuits!), `C${Math.max(...WIN339.circuits!.map((c) => Number(c.id.slice(1)))) + 1}`);
+const s13c = applyB(WIN339, { 'cc.C10': JSON.stringify({ n: '洋室エアコン専用', ded: true }), 'cc.C9': JSON.stringify({ n: '洋室コンセント' }) });
+eq('回路を足す（番号順）', s13c.circuits!.slice(-2).map((c) => [c.id, c.n, !!c.ded]), [['C9', '洋室コンセント', false], ['C10', '洋室エアコン専用', true]]);
+eq('回路を直す（同じ id は置き換え）', applyB(WIN339, { 'cc.C1': JSON.stringify({ n: '照明' }) }).circuits!.filter((c) => c.id === 'C1').map((c) => c.n), ['照明']);
+eq('回路を外す', applyB(WIN339, { 'cc.C1': '-' }).circuits!.some((c) => c.id === 'C1'), false);
+eq('回路の選択肢', choicesB(`e.${NL + 1}.c`, s13c)!.slice(-1)[0].v, 'C10');
+eq('スイッチの選択肢に足したスイッチ', choicesB(`e.${NL + 1}.sw`, s13)!.some((o) => o.v === 'sw9'), true);
+eq('見せ方', [showElecB(s13, `e.${NL + 1}.sw`, 'sw9'), showElecB(s13, `e.${NL}.way`, 3), showElecB(s13, 'e.0.c', '-')], ['スイッチ（sw9）', '3路', 'なし']);
+// 専用回路の判定が足した回路で効く
+const acO = WIN339.elec!.findIndex((e) => e.k === 'outletAC');
+if (acO >= 0) eq('エアコン用コンセントを足した専用回路へ', wb({ 'cc.C99': JSON.stringify({ n: 'エアコン専用', ded: true }), [`e.${acO}.c`]: 'C99' }).find((a) => a.t.startsWith(WIN339.elec![acO].n) && a.t.endsWith('の専用回路'))?.lv, 'ok');
+eq('名前は「-」で消えない', applyB(WIN339, { 'e.6.n': '-' }).elec![6].n, WIN339.elec![6].n);
+eq('外した回路の番号は使い回さない', nextCircuitId(applyB(WIN339, { 'cc.C8': '-' }).circuits!, WIN339.elec!), 'C9');
+eq('名前の無い回路は足さない', applyB(WIN339, { 'cc.C9': '5' }).circuits!.some((c) => c.id === 'C9'), false);
+eq('スイッチを消すと照明側に要確認', wb({ [`e-.${sw5}`]: 1 }).find((a) => a.t.startsWith('ライティングレール') && a.t.endsWith('のスイッチ'))?.lv, 'wa');
+eq('見本はスイッチの相手がそろっている', wb({}).some((a) => a.t.endsWith(' のスイッチ')), false);
+console.log(`${pass} passed, ${fail} failed (with switch)`);
+if (fail) process.exit(1);
+

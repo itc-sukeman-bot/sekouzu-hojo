@@ -6,7 +6,7 @@
  */
 import { applyOverrides, pathLabel, planValue, type Model, type Overrides } from './model';
 import { checks, fmt, resolve, type Check, type Resolved } from './checks';
-import { applyB, checksB, choicesB, listRowsB, pathLabelB, planValueB, type BandsModel } from './grid';
+import { applyB, checksB, choicesB, listRowsB, pathLabelB, planValueB, showElecB, type BandsModel } from './grid';
 
 export type AnyModel = Model | BandsModel;
 export const isBands = (m: AnyModel): m is BandsModel => (m as BandsModel).kind === 'bands';
@@ -38,7 +38,7 @@ export function engineFor(base: AnyModel): Engine {
       current: (st, p) => planValueB(st.v2!.S, p),
       rows: (st) => listRowsB(st.v2!.S),
       choices: (st, p) => choicesB(p, st.v2!.S),
-      show: (st, p, v) => p.startsWith('e+.') ? (() => { try { return `＋${(JSON.parse(String(v)) as { n: string }).n}`; } catch { return '＋'; } })() : p.startsWith('e-.') ? '削除' : showV(v) + (v != null && st.v2!.S.tmp?.includes(p) ? ' ※仮' : ''),
+      show: (st, p, v) => p.startsWith('e+.') ? (() => { try { return `＋${(JSON.parse(String(v)) as { n: string }).n}`; } catch { return '＋'; } })() : p.startsWith('e-.') ? '削除' : (showElecB(st.v2!.S, p, v) ?? showV(v)) + (v != null && st.v2!.S.tmp?.includes(p) ? ' ※仮' : ''),
     };
   }
   return {
