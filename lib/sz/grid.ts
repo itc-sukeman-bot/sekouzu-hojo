@@ -71,6 +71,17 @@ export interface BElec {
   off?: boolean;               // 図の上で消した（番号をずらさないため、配列からは抜かない）
 }
 export interface BCircuit { id: string; n: string; ded?: boolean; v?: 100 | 200; amp?: number }
+/** 電気の文字の項目（e.<番号>.<項目> で直すとき文字のまま入れる） */
+export const ELEC_STR = new Set(['sw', 'c', 'id', 'n', 'spec', 'lt', 'sub']);
+/** スイッチで点ける器具 */
+export const SW_TARGET: ElecKind[] = ['light', 'rail', 'fan'];
+/** 次のスイッチの記号（sw1, sw2…）・次の回路番号（C1, C2…） */
+export const nextSwId = (E: BElec[]) => `sw${Math.max(0, ...E.map((e) => /^sw(\d+)$/.exec(e.id ?? '')?.[1]).filter(Boolean).map(Number)) + 1}`;
+export const nextCircuitId = (C: BCircuit[]) => `C${Math.max(0, ...C.map((c) => /^C(\d+)$/.exec(c.id)?.[1]).filter(Boolean).map(Number)) + 1}`;
+/** 名前から専用回路か決める（「専用」や DEDICATED の語が入っていれば専用） */
+export const isDedicatedName = (n: string) => n.includes('専用') || DEDICATED.some((w) => n.includes(w));
+/** 器具の短い呼び名（括弧の中を落とす） */
+export const elecShort = (e: BElec | undefined) => (e?.n ?? '').replace(/（.*）/, '');
 export const ELEC_NAME: Record<ElecKind, string> = {
   outlet: 'ダブルコンセント', outletE: 'コンセント 接地極付', outlet200: 'コンセント 200V', outletWP: 'コンセント 防水形', outletAC: 'エアコン用コンセント', tel: 'TELアウトレット', switch: 'スイッチ（片切）', light: '照明', rail: 'ライティングレール',
   panel: '分電盤', intercom: 'インターホン親機', ac: 'エアコン', fan: '換気扇', tv: 'TVユニット（壁）', lan: 'LAN（情報コンセント）', smoke: '住宅用火災警報器', ctrl: 'リモコン・操作盤',
@@ -118,6 +129,7 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
   for (const key of Object.keys(ov).filter((x) => x.startsWith('e+.')).sort()) {
     try { const el = JSON.parse(String(ov[key])) as BElec; (S.elec ??= []).push(el); } catch { /* 壊れた行は無視 */ }
   }
+  const cc: [string, Overrides[string]][] = [];
   for (const [path, v] of Object.entries(ov)) {
     if (path.startsWith('e+.')) continue;
     if (path.startsWith('e-.')) { const el = S.elec?.[+path.split('.')[1]]; if (el && v != null && String(v) !== '0') el.off = true; continue; }
@@ -132,9 +144,28 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
       case 'd': { const d = S.doors[+p[1]] as unknown as Record<string, unknown>; if (d) d[p[2]] = typeof d[p[2]] === 'string' ? String(v) : Number(v); break; }
       case 'fx': { const f = S.fix[+p[1]] as unknown as Record<string, unknown>; if (f) f[p[2]] = Number(v); break; }
       case 'u': { const u = S.units[+p[1]] as unknown as Record<string, unknown>; if (u) u[p[2]] = typeof u[p[2]] === 'string' ? String(v) : Number(v); break; }
-      case 'e': { const e = S.elec?.[+p[1]] as unknown as Record<string, unknown>; if (e) e[p[2]] = typeof e[p[2]] === 'string' ? String(v) : Number(v); break; }
+      case 'e': {
+        const e = S.elec?.[+p[1]] as unknown as Record<string, unknown>;
+        if (!e) break;
+        // 文字の項目（どのスイッチで点けるか・回路など）は、元に無くても文字で入れる。'-' か空は「なし」
+        if (ELEC_STR.has(p[2])) { const s = v == null ? '' : String(v); if (s === '' || s === '-') delete e[p[2]]; else e[p[2]] = s; }
+        else if (p[2] === 'way') { const n = Number(v); if (n === 3 || n === 4) e.way = n; else delete e.way; }
+        else e[p[2]] = typeof e[p[2]] === 'string' ? String(v) : Number(v);
+        break;
+      }
+      case 'cc': cc.push([p.slice(1).join('.'), v]); break;
       case 'k': { S.frame ??= {}; const f = (S.frame[p[1]] ??= {}) as Record<string, number>; f[p[2]] = Number(v); break; }
     }
+  }
+  // 回路（cc.<回路id> に回路そのものを JSON で持つ。同じ id は置き換え、'-' は外す）。番号順に並べる
+  for (const [id, v] of cc.sort((a, b) => a[0].localeCompare(b[0], 'ja', { numeric: true }))) {
+    const C = (S.circuits ??= []);
+    const at = C.findIndex((x) => x.id === id);
+    if (v == null || String(v) === '' || String(v) === '-') { if (at >= 0) C.splice(at, 1); continue; }
+    try {
+      const c = { ...(JSON.parse(String(v)) as BCircuit), id };
+      if (at >= 0) C[at] = c; else C.push(c);
+    } catch { /* 壊れた行は無視 */ }
   }
   // 仮置き：図面データの tmp と、入れていない仕上げ代。実測が入った所は外す
   const fins = [...frameLines(S).flatMap((l) => [`k.${l}.finA`, `k.${l}.finB`]),
@@ -156,6 +187,7 @@ export function planValueB(base: BandsModel, path: string): number | string | nu
     case 'fx': return ((base.fix[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'u': return ((base.units[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
     case 'e': return ((base.elec?.[+p[1]] as unknown as Record<string, number | string>) ?? {})[p[2]] ?? null;
+    case 'cc': { const c = base.circuits?.find((x) => x.id === p.slice(1).join('.')); return c ? JSON.stringify(c) : null; }
     case 'k': {
       const f = base.frame?.[p[1]] ?? {};
       if (p[2] === 'finA' || p[2] === 'finB') return f[p[2]] ?? (base.h.fin as number) ?? 50;
@@ -184,7 +216,8 @@ export function pathLabelB(base: BandsModel, path: string): string {
     case 'd': return `${base.doors[+p[1]]?.n ?? '建具'} ${D[p[2]] ?? p[2]}`;
     case 'fx': return `${base.fix[+p[1]]?.n ?? '器具'} ${F[p[2]] ?? p[2]}`;
     case 'u': return `${base.units[+p[1]]?.n ?? 'ユニット'} ${U[p[2]] ?? p[2]}`;
-    case 'e': { const e = base.elec?.[+p[1]]; const K: Record<string, string> = { at: '位置（壁の西・北の端から）', at2: '位置（北の端から）', h: '高さ FL+', c: '回路' }; return `${e?.n ?? '電気'} ${K[p[2]] ?? p[2]}`; }
+    case 'e': { const e = base.elec?.[+p[1]]; const K: Record<string, string> = { at: '位置（壁の西・北の端から）', at2: '位置（北の端から）', h: '高さ FL+', c: '回路', sw: '点けるスイッチ', way: '片切・3路・4路', cnt: '連数', id: 'スイッチの記号' }; return `${e?.n ?? '電気'} ${K[p[2]] ?? p[2]}`; }
+    case 'cc': return `回路 ${p.slice(1).join('.')}`;
     case 'e+': case 'e-': {
       return path.startsWith('e+') ? '電気を足した' : `電気を消した：${base.elec?.[+p[1]]?.n ?? ''}`;
     }
@@ -650,6 +683,8 @@ export function listRowsB(S: BandsModel): { group: string; paths: string[] }[] {
     { group: '器具', paths: S.fix.flatMap((_, i) => ['W', 'D'].map((k) => `fx.${i}.${k}`)) },
     { group: 'ユニット', paths: S.units.flatMap((_, i) => ['needX', 'needY', 'outX', 'outY', 'floorSL'].map((k) => `u.${i}.${k}`)) },
     ...(S.elec?.length ? [{ group: '電気（位置・高さ）', paths: S.elec.flatMap((e, i) => e.off ? [] : [`e.${i}.at`, ...(e.side === 'C' ? [`e.${i}.at2`] : []), ...(e.h != null ? [`e.${i}.h`] : [])]) }] : []),
+    ...(S.elec?.length ? [{ group: '電気（スイッチ・回路）', paths: S.elec.flatMap((e, i) => e.off ? [] : [
+      ...(e.k === 'switch' ? [`e.${i}.way`, `e.${i}.cnt`] : []), ...(SW_TARGET.includes(e.k) ? [`e.${i}.sw`] : []), `e.${i}.c`]) }] : []),
     { group: '内寸計画（躯体と仕上げ代）', paths: frameLines(S).flatMap((l) => ['core', 'kutai', 'finA', 'finB'].map((k) => `k.${l}.${k}`)) },
   ];
 }
@@ -657,6 +692,9 @@ export function listRowsB(S: BandsModel): { group: string; paths: string[] }[] {
 export function choicesB(path: string, S: BandsModel): { v: string; l: string }[] | null {
   const p = path.split('.');
   if (p[0] === 'wt' || p[0] === 'ws') return Object.entries(S.walls).map(([k, w]) => ({ v: k, l: `${k}　${w.n}（${w.t}）` }));
+  if (p[0] === 'e' && p[2] === 'sw') return [{ v: '-', l: 'なし' }, ...(S.elec ?? []).filter((e) => !e.off && e.k === 'switch' && e.id).map((e) => ({ v: e.id!, l: `${elecShort(e)}（${e.id}）` }))];
+  if (p[0] === 'e' && p[2] === 'c') return [{ v: '-', l: 'なし' }, ...(S.circuits ?? []).map((c) => ({ v: c.id, l: `${c.id}　${c.n}${c.ded ? '（専用）' : ''}` }))];
+  if (p[0] === 'e' && p[2] === 'way') return [{ v: '0', l: '片切' }, { v: '3', l: '3路' }, { v: '4', l: '4路' }];
   if (p[0] === 'h' && typeof S.h[p[1]] === 'string') {
     if (p[1].startsWith('floor')) return Object.entries(S.floors).map(([k, x]) => ({ v: k, l: `${k}　${x.n}` }));
     return null;
@@ -677,4 +715,21 @@ export function elevSpan(g: Geo, e: BElev): { axis: 'x' | 'y'; o: number; W: num
   }
   const z = g.band[e.width.band2 ?? e.width.band];
   return { axis: 'y', o: b.y0, W: z.y1 - b.y0 };
+}
+
+/** 電気の文字の項目・回路の見せ方（null＝ふつうに数字で見せる） */
+export function showElecB(S: BandsModel, path: string, v: number | string | null): string | null {
+  const p = path.split('.');
+  if (p[0] === 'cc') {
+    if (v == null || v === '-' || v === '') return 'なし';
+    try { const c = JSON.parse(String(v)) as BCircuit; return `${p.slice(1).join('.')} ${c.n}${c.ded ? '（専用）' : ''}`; } catch { return String(v); }
+  }
+  if (p[0] !== 'e') return null;
+  if (p[2] === 'way') return v === 3 || v === '3' ? '3路' : v === 4 || v === '4' ? '4路' : '片切';
+  if (p[2] === 'sw' || p[2] === 'c') {
+    if (v == null || v === '-' || v === '') return 'なし';
+    if (p[2] === 'sw') { const s = (S.elec ?? []).find((e) => !e.off && e.id === v); return s ? `${elecShort(s)}（${v}）` : String(v); }
+    const c = S.circuits?.find((x) => x.id === v); return c ? `${c.id} ${c.n}` : String(v);
+  }
+  return null;
 }

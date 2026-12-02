@@ -8,7 +8,7 @@
  * 区間の数字・帯の奥行き（左）・壁・建具・器具・注記をタップすると onEdit(path)。
  */
 import { useRef, useState } from 'react';
-import { DEDICATED, ELEC_NAME, doorNo, doorRect, elecPos, type BElec, type ElecKind, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
+import { DEDICATED, ELEC_NAME, SW_TARGET, doorNo, doorRect, elecPos, elecShort, isDedicatedName, nextCircuitId, nextSwId, type BElec, type ElecKind, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
 import { useWidth } from './useWidth';
@@ -40,7 +40,34 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
   const dragger = useDrag(sc, drag?.step ?? 10, drag?.out ?? { onPreview: () => {}, onCommit: () => {}, onTap: () => {} });
   const [sel, setSel] = useState<number | null>(null);         // 編集モードで選んだ電気
   const [placing, setPlacing] = useState<number | null>(null);  // パレットで選んだ器具（置く所をタップ待ち）
+  const [link, setLink] = useState<number | null>(null);        // 結ぶ：この器具から、相手をタップ待ち
   const svgRef = useRef<SVGSVGElement>(null);
+  // ── スイッチ回路：照明（換気扇・レール）とスイッチを結ぶ。スイッチに記号が無ければ付ける
+  const EL = S.elec ?? [];
+  const isSw = (e?: BElec) => e?.k === 'switch';
+  const isTg = (e?: BElec) => !!e && SW_TARGET.includes(e.k);
+  const canLink = (a: number, b: number) => a !== b && !EL[b]?.off && ((isSw(EL[a]) && isTg(EL[b])) || (isTg(EL[a]) && isSw(EL[b])));
+  const commit = (ov: Record<string, string | number>) => drag?.out.onCommit(ov);
+  const linkTap = (b: number) => {
+    const a = link!;
+    if (a === b) { setLink(null); setSel(a); return; }
+    if (!canLink(a, b)) return;
+    const si = isSw(EL[a]) ? a : b, li = si === a ? b : a;
+    const id = EL[si].id ?? nextSwId(EL);
+    const ov: Record<string, string> = {};
+    if (!EL[si].id) ov[`e.${si}.id`] = id;
+    // スイッチから結ぶときは、もう結んである照明をもう一度押すと外す（続けて何個でも押せる）
+    ov[`e.${li}.sw`] = si === a && EL[li].sw === id ? '-' : id;
+    commit(ov);
+    if (si !== a) { setLink(null); setSel(a); }
+  };
+  const addCircuit = (forEl: number) => {
+    const C = S.circuits ?? [];
+    const id = nextCircuitId(C);
+    const n = prompt(`新しい回路 ${id} の名前（例：洋室コンセント・エアコン専用）\n名前に「専用」やエアコン・IH・洗濯機などが入ると専用回路になります`, '');
+    if (!n || !n.trim()) return;
+    commit({ [`cc.${id}`]: JSON.stringify({ n: n.trim(), ...(isDedicatedName(n) ? { ded: true } : {}) }), [`e.${forEl}.c`]: id });
+  };
   const Hh = m.t + g.Hy * sc + m.b;
   const X = (x: number) => m.l + x * sc;
   const Y = (y: number) => m.t + y * sc;
@@ -290,14 +317,16 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
       return el.side === 'N' ? { x: p0.x, y: p0.y + r } : el.side === 'S' ? { x: p0.x, y: p0.y - r } : el.side === 'W' ? { x: p0.x + r, y: p0.y } : el.side === 'E' ? { x: p0.x - r, y: p0.y } : p0;
     };
     // 配線（スイッチ → 照明）：細い実線
+    const focus = link ?? sel;
     for (const el of E) {
       if (!el.sw || el.off) continue;
       const s0 = E.find((x) => !x.off && x.id === el.sw);
+      const hot = focus != null && (E[focus] === el || E[focus] === s0);
       const a1 = at(el), a0 = s0 ? at(s0) : null;
       if (!a1 || !a0) continue;
       const mx = (a0.x + a1.x) / 2, my = (a0.y + a1.y) / 2, bend = 0.18;
       const qx = mx - (a1.y - a0.y) * bend, qy = my + (a1.x - a0.x) * bend;
-      out.push(<path key={k()} d={`M${X(a0.x)} ${Y(a0.y)} Q${X(qx)} ${Y(qy)} ${X(a1.x)} ${Y(a1.y)}`} stroke={LAYER.denki.color} strokeWidth={0.5} fill="none" opacity={0.7} vectorEffect="non-scaling-stroke" />);
+      out.push(<path key={k()} d={`M${X(a0.x)} ${Y(a0.y)} Q${X(qx)} ${Y(qy)} ${X(a1.x)} ${Y(a1.y)}`} stroke={hot ? '#e08a00' : LAYER.denki.color} strokeWidth={hot ? 1.6 : 0.5} fill="none" opacity={hot ? 1 : 0.7} vectorEffect="non-scaling-stroke" />);
     }
     E.forEach((el, ei) => {
       if (el.off) return;
@@ -365,8 +394,9 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
   if (drag) {
     const f = fmt;
     const grip = (key: string, x: number, y: number, spec: DragSpec, w: number, h: number, round = false) => {
+      if (link != null && !key.startsWith('ge')) return;   // 結んでいる間は電気の相手だけ押せる
       handles.push(
-        <g key={key} className="grip" onPointerDown={(ev) => dragger.start(ev, spec)} style={{ cursor: spec.axis === 'x' ? 'ew-resize' : spec.axis === 'y' ? 'ns-resize' : 'move', touchAction: 'none' }}>
+        <g key={key} className="grip" data-grip={key} onPointerDown={(ev) => dragger.start(ev, spec)} style={{ cursor: spec.axis === 'x' ? 'ew-resize' : spec.axis === 'y' ? 'ns-resize' : 'move', touchAction: 'none' }}>
           {round ? <circle cx={x} cy={y} r={Math.max(w, h) / 2} /> : <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={3} />}
         </g>,
       );
@@ -469,9 +499,14 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
         ...others.map(({ o, q }) => ({ d: q!.y - p.y, name: nm(o) })),
         ...(ceil ? [{ d: (gr.y0 + gr.y1) / 2 - p.y, name: '部屋の中心' }] : doorEdges.map((t) => ({ d: t.v - p.y, name: t.n }))),
       ] : undefined;
+      if (link != null && !(link === ei || canLink(link, ei))) return;
+      if (link != null) {
+        const on2 = link !== ei && E[link].k === 'switch' && !!E[link].id && el.sw === E[link].id;
+        top.push(<circle key={k()} cx={X(px)} cy={Y(py)} r={link === ei ? 14 : 12} fill={on2 ? 'rgba(224,138,0,0.25)' : 'none'} stroke="#e08a00" strokeWidth={link === ei ? 2.4 : 1.4} strokeDasharray={link === ei ? undefined : '3 2'} pointerEvents="none" />);
+      }
       grip(`ge${ei}`, X(px), Y(py), {
         paths: ceil ? [`e.${ei}.at`, `e.${ei}.at2`] : [`e.${ei}.at`], axis: ceil ? 'xy' : hz ? 'x' : 'y', snapX, snapY,
-        onTap: () => setSel(ei),
+        onTap: () => (link != null ? linkTap(ei) : setSel(ei)),
         calc: (dx, dy) => ceil
           ? [Math.max(0, Math.min(gr.x1 - gr.x0, el.at + dx)), Math.max(0, Math.min(gr.y1 - gr.y0, (el.at2 ?? 0) + dy))]
           : [Math.max(0, Math.min(along, el.at + (hz ? dx : dy)))],
@@ -503,7 +538,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
       const ds = [['N', my - q.y0], ['S', q.y1 - my], ['W', mx - q.x0], ['E', q.x1 - mx]] as const;
       const side = [...ds].sort((a, b) => a[1] - b[1])[0][0];
       const at2 = side === 'N' || side === 'S' ? mx - q.x0 : my - q.y0;
-      el = { k: pal.k, n: pal.n, room: rid, side, at: snapS(at2), h: pal.h, cnt: pal.cnt, sub: pal.sub };
+      el = { k: pal.k, n: pal.n, room: rid, side, at: snapS(at2), h: pal.h, cnt: pal.cnt, sub: pal.sub, ...(pal.k === 'switch' ? { id: nextSwId(EL) } : {}) };
     }
     setPlacing(null);
     commitNew(el);
@@ -524,13 +559,59 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
           ))}
         </div>
       ) : null}
-      {drag && selEl ? (
+      {drag && link != null && EL[link] ? (
+        <div className="selpop linking" role="status">
+          <b>{isSw(EL[link]) ? `「${elecShort(EL[link])}」で点ける照明・換気扇をタップ（もう一度押すと外す）` : `「${elecShort(EL[link])}」を点けるスイッチをタップ`}</b>
+          <button className="mini primary" onClick={() => { const a = link; setLink(null); setSel(a); }}>終わる</button>
+        </div>
+      ) : drag && selEl ? (
         <div className="selpop">
-          <b>{selEl.n}</b>
-          <button className="mini" onClick={() => { const i2 = sel!; setSel(null); onEdit(selEl.h != null ? `e.${i2}.h` : `e.${i2}.at`); }}>数字で直す</button>
-          <button className="mini" onClick={() => { const c = { ...selEl, off: undefined, id: undefined, sw: selEl.sw, n: selEl.n }; if (c.side === 'C') c.at2 = (c.at2 ?? 0) + 300; else c.at = c.at + 150; setSel(null); commitNew(c); }}>複製（横に150）</button>
-          <button className="mini danger" onClick={() => { if (confirm(`「${selEl.n}」を消します（元に戻すで戻せます）`)) { drag.out.onCommit({ [`e-.${sel}`]: 1 }); } setSel(null); }}>削除</button>
-          <button className="mini" aria-label="閉じる" onClick={() => setSel(null)}>×</button>
+          <div className="selrow">
+            <b>{selEl.n}{selEl.id ? <span className="tag">{selEl.id}</span> : null}</b>
+            <button className="mini" aria-label="閉じる" onClick={() => setSel(null)}>×</button>
+          </div>
+          {isSw(selEl) ? (
+            <>
+              <div className="selrow" role="group" aria-label="片切・3路・4路">
+                <span className="lbl">種類</span>
+                {([0, 3, 4] as const).map((w) => (
+                  <button key={w} className="mini" aria-pressed={(selEl.way ?? 0) === w} onClick={() => commit({ [`e.${sel}.way`]: w })}>{w ? `${w}路` : '片切'}</button>
+                ))}
+              </div>
+              <div className="selrow" role="group" aria-label="連数">
+                <span className="lbl">連数</span>
+                {[1, 2, 3, 4].map((c) => (
+                  <button key={c} className="mini" aria-pressed={(selEl.cnt ?? 1) === c} onClick={() => commit({ [`e.${sel}.cnt`]: c })}>{c}</button>
+                ))}
+              </div>
+              <div className="selrow">
+                <span className="lbl">点ける</span>
+                <span className="val">{(() => { const L2 = EL.filter((e) => !e.off && selEl.id && e.sw === selEl.id); return L2.length ? L2.map(elecShort).join('・') : 'まだ無し'; })()}</span>
+                <button className="mini primary" onClick={() => { setLink(sel); setSel(null); }}>照明を結ぶ</button>
+              </div>
+            </>
+          ) : isTg(selEl) ? (
+            <div className="selrow">
+              <span className="lbl">スイッチ</span>
+              <span className="val">{(() => { const s0 = EL.find((e) => !e.off && selEl.sw && e.id === selEl.sw); return s0 ? `${elecShort(s0)}（${s0.id}）` : selEl.sw ? `${selEl.sw}（見つからない）` : 'まだ無し'; })()}</span>
+              <button className="mini primary" onClick={() => { setLink(sel); setSel(null); }}>{selEl.sw ? '結び直す' : 'スイッチを選ぶ'}</button>
+              {selEl.sw ? <button className="mini" onClick={() => commit({ [`e.${sel}.sw`]: '-' })}>外す</button> : null}
+            </div>
+          ) : null}
+          <div className="selrow">
+            <label className="lbl" htmlFor="elc">回路</label>
+            <select id="elc" className="circ" value={selEl.c ?? '-'} onChange={(ev) => { const v = ev.target.value; if (v === '+') addCircuit(sel!); else commit({ [`e.${sel}.c`]: v }); }}>
+              <option value="-">なし</option>
+              {(S.circuits ?? []).map((c) => <option key={c.id} value={c.id}>{c.id} {c.n}{c.ded ? '（専用）' : ''}</option>)}
+              {selEl.c && !(S.circuits ?? []).some((c) => c.id === selEl.c) ? <option value={selEl.c}>{selEl.c}（回路表に無い）</option> : null}
+              <option value="+">＋ 新しい回路…</option>
+            </select>
+          </div>
+          <div className="selrow">
+            <button className="mini" onClick={() => { const i2 = sel!; setSel(null); onEdit(selEl.h != null ? `e.${i2}.h` : `e.${i2}.at`); }}>数字で直す</button>
+            <button className="mini" onClick={() => { const c = { ...selEl, off: undefined, id: isSw(selEl) ? nextSwId(EL) : undefined, sw: selEl.sw, n: selEl.n }; if (c.side === 'C') c.at2 = (c.at2 ?? 0) + 300; else c.at = c.at + 150; setSel(null); commitNew(c); }}>複製（横に150）</button>
+            <button className="mini danger" onClick={() => { if (confirm(`「${selEl.n}」を消します（元に戻すで戻せます）`)) { drag.out.onCommit({ [`e-.${sel}`]: 1 }); } setSel(null); }}>削除</button>
+          </div>
         </div>
       ) : null}
       <div className="zoom" role="group" aria-label="拡大">

@@ -246,7 +246,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
               <button className="mini" aria-pressed={link} onClick={() => setLink((v) => !v)} title="帯をまたいで同じ線の境目をいっしょに動かす">{link ? '🔗 線をつなげて動かす' : '線は帯ごと'}</button>
               <button className="mini" onClick={() => alignH('switch')}>スイッチ高さ一括</button>
               <button className="mini" onClick={() => alignH('outlet')}>コンセント高さ一括</button>
-              <span className="hint">橙の枠をつまんで動かす（近くの器具・線に吸い付く）・離すと保存（元に戻すで戻せる）。電気をちょんと押すと複製・削除</span>
+              <span className="hint">橙の枠をつまんで動かす（近くの器具・線に吸い付く）・離すと保存（元に戻すで戻せる）。電気をちょんと押すと、スイッチの種類・連数、どのスイッチで点けるか、回路、複製・削除</span>
             </>
           ) : <span className="hint">線や器具を図の上で動かして直せます</span>}
         </div>

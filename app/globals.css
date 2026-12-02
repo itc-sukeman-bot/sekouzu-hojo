@@ -188,3 +188,15 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .selpop{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fff;border:1px solid #e08a00;border-radius:6px;padding:4px 8px;margin:4px 0;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .selpop .mini{min-height:40px}
 .selpop .danger{color:#e03131;border-color:#e03131}
+.selpop{flex-direction:column;align-items:stretch;gap:4px;max-width:100%}
+.selpop .selrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.selpop .selrow>b{flex:1;min-width:0;overflow-wrap:anywhere}
+.selpop .lbl{min-width:3.5em;color:#555;font-size:12px}
+.selpop .val{flex:1;min-width:6em;overflow-wrap:anywhere}
+.selpop .tag{margin-left:6px;padding:1px 6px;border-radius:4px;background:#fff4e5;color:#b35f00;font-weight:normal;font-size:11px}
+.selpop .mini[aria-pressed="true"]{background:#e08a00;color:#fff;border-color:#e08a00}
+.selpop .mini.primary{border-color:#e08a00;color:#b35f00;font-weight:bold}
+.selpop .mini[aria-pressed]{min-width:44px}
+.selpop select.circ{flex:1;min-width:0;min-height:40px;font-size:14px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 6px}
+.selpop.linking{flex-direction:row;flex-wrap:wrap;align-items:center;background:#fff4e5}
+.selpop.linking b{flex:1;min-width:12em}
