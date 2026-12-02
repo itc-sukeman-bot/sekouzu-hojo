@@ -156,6 +156,11 @@ eq('見せ方', [showElecB(s13, `e.${NL + 1}.sw`, 'sw9'), showElecB(s13, `e.${NL
 // 専用回路の判定が足した回路で効く
 const acO = WIN339.elec!.findIndex((e) => e.k === 'outletAC');
 if (acO >= 0) eq('エアコン用コンセントを足した専用回路へ', wb({ 'cc.C99': JSON.stringify({ n: 'エアコン専用', ded: true }), [`e.${acO}.c`]: 'C99' }).find((a) => a.t.startsWith(WIN339.elec![acO].n) && a.t.endsWith('の専用回路'))?.lv, 'ok');
+eq('名前は「-」で消えない', applyB(WIN339, { 'e.6.n': '-' }).elec![6].n, WIN339.elec![6].n);
+eq('外した回路の番号は使い回さない', nextCircuitId(applyB(WIN339, { 'cc.C8': '-' }).circuits!, WIN339.elec!), 'C9');
+eq('名前の無い回路は足さない', applyB(WIN339, { 'cc.C9': '5' }).circuits!.some((c) => c.id === 'C9'), false);
+eq('スイッチを消すと照明側に要確認', wb({ [`e-.${sw5}`]: 1 }).find((a) => a.t.startsWith('ライティングレール') && a.t.endsWith('のスイッチ'))?.lv, 'wa');
+eq('見本はスイッチの相手がそろっている', wb({}).some((a) => a.t.endsWith(' のスイッチ')), false);
 console.log(`${pass} passed, ${fail} failed (with switch)`);
 if (fail) process.exit(1);
 

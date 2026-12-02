@@ -7,7 +7,7 @@
  *   注記レイヤー：建具の W×H・有効開口・品番、壁の構成と厚み、UB の外寸と据付寸法、器具の大きさ
  * 区間の数字・帯の奥行き（左）・壁・建具・器具・注記をタップすると onEdit(path)。
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEDICATED, ELEC_NAME, SW_TARGET, doorNo, doorRect, elecPos, elecShort, isDedicatedName, nextCircuitId, nextSwId, type BElec, type ElecKind, fixRect, geoB, hv, type BandsModel, type BDoor, type BFix, type Geo } from '../lib/sz/grid';
 import { fmt, type Check } from '../lib/sz/checks';
 import { LAYER, MARK, type LayerId } from '../lib/sz/layers';
@@ -47,7 +47,18 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
   const isSw = (e?: BElec) => e?.k === 'switch';
   const isTg = (e?: BElec) => !!e && SW_TARGET.includes(e.k);
   const canLink = (a: number, b: number) => a !== b && !EL[b]?.off && ((isSw(EL[a]) && isTg(EL[b])) || (isTg(EL[a]) && isSw(EL[b])));
-  const commit = (ov: Record<string, string | number>) => drag?.out.onCommit(ov);
+  useEffect(() => { if (!drag) { setLink(null); setSel(null); } }, [drag]);   // 編集モードを出たら選択・結ぶを終える
+  // 今と同じ値は送らない（何も変わらない行を履歴に溜めない）。無いときの値：片切＝0、1連、回路なし・結びなし＝'-'
+  const eff = (path: string) => {
+    const [, i, f] = path.split('.');
+    const e = EL[+i] as unknown as Record<string, unknown> | undefined;
+    const v = e?.[f];
+    return v != null ? String(v) : f === 'way' ? '0' : f === 'cnt' ? '1' : '-';
+  };
+  const commit = (ov: Record<string, string | number>) => {
+    const o = Object.fromEntries(Object.entries(ov).filter(([p, v]) => !p.startsWith('e.') || eff(p) !== String(v)));
+    if (Object.keys(o).length) drag?.out.onCommit(o);
+  };
   const linkTap = (b: number) => {
     const a = link!;
     if (a === b) { setLink(null); setSel(a); return; }
@@ -63,7 +74,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
   };
   const addCircuit = (forEl: number) => {
     const C = S.circuits ?? [];
-    const id = nextCircuitId(C);
+    const id = nextCircuitId(C, EL);
     const n = prompt(`新しい回路 ${id} の名前（例：洋室コンセント・エアコン専用）\n名前に「専用」やエアコン・IH・洗濯機などが入ると専用回路になります`, '');
     if (!n || !n.trim()) return;
     commit({ [`cc.${id}`]: JSON.stringify({ n: n.trim(), ...(isDedicatedName(n) ? { ded: true } : {}) }), [`e.${forEl}.c`]: id });
@@ -586,7 +597,7 @@ export default function PlanBands({ S, A, changed, visible, onEdit, onElev, drag
               </div>
               <div className="selrow">
                 <span className="lbl">点ける</span>
-                <span className="val">{(() => { const L2 = EL.filter((e) => !e.off && selEl.id && e.sw === selEl.id); return L2.length ? L2.map(elecShort).join('・') : 'まだ無し'; })()}</span>
+                <span className="val">{(() => { const L2 = EL.filter((e) => !e.off && selEl.id && e.sw === selEl.id); return L2.length ? L2.map((e) => e.n).join('・') : 'まだ無し'; })()}</span>
                 <button className="mini primary" onClick={() => { setLink(sel); setSel(null); }}>照明を結ぶ</button>
               </div>
             </>

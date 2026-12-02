@@ -73,11 +73,14 @@ export interface BElec {
 export interface BCircuit { id: string; n: string; ded?: boolean; v?: 100 | 200; amp?: number }
 /** 電気の文字の項目（e.<番号>.<項目> で直すとき文字のまま入れる） */
 export const ELEC_STR = new Set(['sw', 'c', 'id', 'n', 'spec', 'lt', 'sub']);
+/** そのうち「なし」（'-'・空）で外せる項目。名前などは外さない */
+const ELEC_CLEAR = new Set(['sw', 'c', 'id', 'spec', 'sub']);
 /** スイッチで点ける器具 */
 export const SW_TARGET: ElecKind[] = ['light', 'rail', 'fan'];
 /** 次のスイッチの記号（sw1, sw2…）・次の回路番号（C1, C2…） */
 export const nextSwId = (E: BElec[]) => `sw${Math.max(0, ...E.map((e) => /^sw(\d+)$/.exec(e.id ?? '')?.[1]).filter(Boolean).map(Number)) + 1}`;
-export const nextCircuitId = (C: BCircuit[]) => `C${Math.max(0, ...C.map((c) => /^C(\d+)$/.exec(c.id)?.[1]).filter(Boolean).map(Number)) + 1}`;
+/** 器具が指している回路番号も数える（外した回路の番号を使い回して、残っている器具が黙って入らないように） */
+export const nextCircuitId = (C: BCircuit[], E: BElec[] = []) => `C${Math.max(0, ...[...C.map((c) => c.id), ...E.map((e) => e.c ?? '')].map((id) => /^C(\d+)$/.exec(id)?.[1]).filter(Boolean).map(Number)) + 1}`;
 /** 名前から専用回路か決める（「専用」や DEDICATED の語が入っていれば専用） */
 export const isDedicatedName = (n: string) => n.includes('専用') || DEDICATED.some((w) => n.includes(w));
 /** 器具の短い呼び名（括弧の中を落とす） */
@@ -148,7 +151,7 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
         const e = S.elec?.[+p[1]] as unknown as Record<string, unknown>;
         if (!e) break;
         // 文字の項目（どのスイッチで点けるか・回路など）は、元に無くても文字で入れる。'-' か空は「なし」
-        if (ELEC_STR.has(p[2])) { const s = v == null ? '' : String(v); if (s === '' || s === '-') delete e[p[2]]; else e[p[2]] = s; }
+        if (ELEC_STR.has(p[2])) { const s = v == null ? '' : String(v); if (s === '' || s === '-') { if (ELEC_CLEAR.has(p[2])) delete e[p[2]]; } else e[p[2]] = s; }
         else if (p[2] === 'way') { const n = Number(v); if (n === 3 || n === 4) e.way = n; else delete e.way; }
         else e[p[2]] = typeof e[p[2]] === 'string' ? String(v) : Number(v);
         break;
@@ -163,7 +166,9 @@ export function applyB(base: BandsModel, ov: Overrides): BandsModel {
     const at = C.findIndex((x) => x.id === id);
     if (v == null || String(v) === '' || String(v) === '-') { if (at >= 0) C.splice(at, 1); continue; }
     try {
-      const c = { ...(JSON.parse(String(v)) as BCircuit), id };
+      const j = JSON.parse(String(v)) as BCircuit;
+      if (!j || typeof j !== 'object' || typeof j.n !== 'string') continue;
+      const c = { ...j, id };
       if (at >= 0) C[at] = c; else C.push(c);
     } catch { /* 壊れた行は無視 */ }
   }
@@ -508,6 +513,11 @@ function elecChecks(S: BandsModel, g: Geo, add: (lv: Level, t: string, val: stri
       add(top <= lim ? 'ok' : 'ng', `${e.n} の取付高さ`, `本体下端FL${f(e.h)}＋本体300＋あき50＝${f(top)}／${by} FL${f(lim)}`, top <= lim ? '' : `下端をFL${f(lim - 350)}以下に下げるか、梁を避けた位置へ`, e.room, [`e.${i}.h`, `e.${i}.at`]);
     }
   });
+  // スイッチで点ける器具の相手が見つからない（スイッチを消した・記号を打ち間違えた）
+  for (const e of E) {
+    if (e.off || !e.sw) continue;
+    if (!E.some((x) => !x.off && x.k === 'switch' && x.id === e.sw)) add('wa', `${e.n} のスイッチ`, `${e.sw} が図に無い`, 'どのスイッチで点けるか結び直す', e.room, [`e.${E.indexOf(e)}.sw`]);
+  }
   // 専用回路
   const C = S.circuits ?? [];
   for (const e of E) {
