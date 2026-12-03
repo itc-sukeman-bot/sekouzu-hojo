@@ -47,6 +47,9 @@ npm run dev
 - 工程表へ送ると gk_sites.koutei_data の業種行に1日分の工程を足す（RPC `sz_send_to_koutei`）。
   **工程表エディタを開いたままの端末が後で保存すると消えることがある**ので、送信時に注意を出している
 - 電波が弱くて保存できない実測は端末（localStorage）に預け、つながったら送る
+- **権限関数（sz_can_edit / sz_can_read）の正本は `supabase/migrations/20261202_sz_site_members.sql`**（itc管理 PR #367 と同じ中身。itc管理の案件の担当メンバーを sz_site_members に写し、edit＝編集・read＝見るだけ）。
+  `20261129_sekouzu_*.sql` を単独で再適用しない（sz_can_edit が古い定義に戻り、担当の権限が黙って消える）。
+  戻しは `supabase/rollback/20261202_sz_site_members_down.sql`（本番へは流さない置き場）
 - **二重床**：SL → 支持脚 → 床構成（OF1〜OF5、下から層を積む）→ FL。支持脚の高さは FL−床構成の厚みで逆算する。
   居室と水回りで床構成を分けられる（FLは共通）。判定は「支持脚が調整範囲に入るか」と
   「水回りの床下有効に 排水管外径＋勾配の落ち（横引き÷n）＋10 が入るか」。横引き長さ未入力の間は要確認
