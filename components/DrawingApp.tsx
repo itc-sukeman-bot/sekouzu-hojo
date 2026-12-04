@@ -129,7 +129,10 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   useEffect(() => { setElev((cur) => (elevs.some((x) => x.key === cur) ? cur : elevs[0].key)); }, [elevs]);
   // この図面に無いタブ（元図トレースの展開図、内寸計画）が URL で選ばれていたら平面へ
   useEffect(() => { if ((tab === 'elev' && st.v3) || (tab === 'naisun' && !st.v2)) setTab('plan'); }, [tab, st]);
-  const changed = useMemo(() => new Set(Object.keys(ov).filter((p) => normElecB(p, eng.plan(p)) !== normElecB(p, ov[p]))), [ov, eng]);
+  // 元図トレースは「実際に効いた行」だけを変更にする（壊れた行・無い器具の行・空の名前は出さない）
+  const changed = useMemo(() => new Set(Object.keys(ov).filter((p) => (st.v3
+    ? (p.startsWith('t+.') ? eng.current(st, p) != null : String(eng.current(st, p)) !== String(eng.plan(p)))
+    : normElecB(p, eng.plan(p)) !== normElecB(p, ov[p])))), [ov, eng, st]);
 
   const cnt = (lv: string) => A.filter((a) => a.lv === lv).length;
   const ord: Record<string, number> = { ng: 0, wa: 1, ok: 2 };
@@ -158,6 +161,8 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       const q = [...loadQ(), ...items.filter(([path]) => !done.has(path)).map(([path, value]) => ({ drawingId, path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, at: new Date().toISOString(), note }))];
       saveQ(q);
       setPending(q.filter((x) => x.drawingId === drawingId));
+      // 一部だけ送れたときは、送れた分を読み直して画面と DB をそろえる
+      if (done.size) { try { await reload(); } catch { /* 読めなくても預けた分は出す */ } }
     } finally {
       setPreview(null);
     }
@@ -199,6 +204,11 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       if (bn?.startsWith(BATCH)) q = q.filter((x) => !(x.drawingId === drawingId && x.note === bn));
       else if (idx >= 0) q.splice(idx, 1);
       saveQ(q);
+      // 同じまとめのうち、先に送れていた行も一緒に戻す
+      if (bn?.startsWith(BATCH)) {
+        try { for (const r of rows.filter((x) => !x.undone_at && x.note === bn)) await store.undoMeasurement(r.id); await reload(); }
+        catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+      }
       setPending(q.filter((x) => x.drawingId === drawingId));
       return;
     }
@@ -379,10 +389,10 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         ) : null}
       </main>
 
-      {edit ? (
+      {edit && !(st.v3 && !edit.startsWith('t+.') && eng.current(st, edit) == null && eng.plan(edit) == null && !eng.isText?.(edit)) ? (
         <EditSheet path={edit} label={eng.label(edit)} options={eng.choices(st, edit)}
           current={eng.show(st, edit, currentOf(edit))} currentRaw={currentOf(edit)} plan={eng.show(st, edit, eng.plan(edit))}
-          changed={changed.has(edit)} readOnly={readOnly} text={eng.isText?.(edit) ?? false}
+          changed={changed.has(edit)} readOnly={readOnly} text={eng.isText?.(edit) ?? false} required={!!st.v3 && /\.n$/.test(edit)}
           onSave={(v) => void put(edit, v)} onReset={() => void put(edit, null)} onClose={() => setEdit(null)} />
       ) : null}
     </div>

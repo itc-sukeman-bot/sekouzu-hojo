@@ -191,10 +191,10 @@ import T1F from '../lib/sz/models/iijima156_1f_trace.json';
 import T2F from '../lib/sz/models/iijima156_2f_trace.json';
 const t1 = T1F as unknown as TraceModel, t2 = T2F as unknown as TraceModel;
 eq('トレース 1階 器具41（TV2 を TV＋コンセントに分けた）', t1.elec.length, 41);
-eq('トレース 2階 器具33（Q8 の1口・TV2 の分け）', t2.elec.length, 33);
+eq('トレース 2階 器具35（Q8 の1口・TV2・TEL2・TV TV の分け）', t2.elec.length, 35);
 eq('縮尺は 1階・2階とも同じ', [t1.ptPerMm, t2.ptPerMm], [0.05847, 0.05847]);
 eq('見本の図面は確かめに通る', [validateTrace(t1), validateTrace(t2)], [null, null]);
-eq('器具の id は重ならない', [new Set(t1.elec.map((e) => e.id)).size, new Set(t2.elec.map((e) => e.id)).size], [41, 33]);
+eq('器具の id は重ならない', [new Set(t1.elec.map((e) => e.id)).size, new Set(t2.elec.map((e) => e.id)).size], [41, 35]);
 const e0 = t1.elec[0], x0 = e0.x;
 const outId = t1.elec.find((e) => e.k === 'out')!.id;
 eq('動かす', applyT(t1, { [`t.${e0.id}.x`]: x0 + 300 }).elec[0].x, x0 + 300);
@@ -225,7 +225,9 @@ eq('判定：数（コンセント13・空配管1）', ['コンセントの数',
 eq('判定：消すと数が減る', checksT(applyT(t1, { [`t.${outId}.k`]: '-' })).find((a) => a.t === 'コンセントの数')?.val, '12');
 eq('連数・3路は回答で確定（要確認に出さない）', [checksT(t1).filter((a) => a.t.endsWith('連数・3路は推定')).length, checksT(t2).filter((a) => a.t.endsWith('連数・3路は推定')).length], [0, 0]);
 eq('確定を外すと推定として要確認', checksT({ ...t1, elec: t1.elec.map((e) => ({ ...e, cf: undefined })) }).filter((a) => a.t.endsWith('連数・3路は推定')).length > 0, true);
-eq('答えの出た問いは要確認に残らない', checksT(t1).filter((a) => /⑪|「空」|TV2|連数不明/.test(a.t + a.val)).map((a) => a.t), []);
+eq('答えの出た問いは要確認に残らない', [...checksT(t1), ...checksT(t2)].filter((a) => /⑪|「空」|TV2|TEL2|TV TV|連数不明|丸が不明瞭|推定/.test(a.t + a.val)).map((a) => a.t), []);
+eq('照明は推定なし（Q6 全部シーリング）', [...t1.elec, ...t2.elec].filter((e) => e.u).length, 0);
+eq('残る要確認は元図のまま・未回答・社内で決めることだけ', [...checksT(t1), ...checksT(t2)].filter((a) => a.lv === 'wa').every((a) => /元図のまま|未回答|社内で決める/.test(a.val)), true);
 // 確かめ（貼り付け・読み込み）：スクリプトや外の画像は通さない
 const bad = (f: (m: TraceModel) => void) => { const m = JSON.parse(JSON.stringify(t1)) as TraceModel; f(m); return validateTrace(m); };
 eq('確かめ：SVG の文字列は通さない（古い形）', bad((m) => { (m.underlay as unknown as { svg: string }).svg = '<script>alert(1)</script>'; (m.underlay as unknown as { paths?: unknown }).paths = undefined; }) != null, true);
@@ -234,5 +236,9 @@ eq('確かめ：色に url()', bad((m) => { m.underlay.paths[0].f = 'url(javascr
 eq('確かめ：画像は PNG の data だけ', [bad((m) => { m.underlay.images[0].href = 'https://evil.example/x.png'; }) != null, bad((m) => { m.underlay.images[0].href = 'data:image/svg+xml;base64,PHN2Zz4='; }) != null], [true, true]);
 eq('確かめ：id が重なる', bad((m) => { m.elec[1].id = m.elec[0].id; }) != null, true);
 eq('確かめ：縮尺が0', bad((m) => { m.ptPerMm = 0; }) != null, true);
+eq('確かめ：起こし方・要確認は文字だけ（画面が落ちない）', [bad((m) => { (m.assumptions as unknown[]) = [{ a: 1 }]; }) != null, bad((m) => { (m.extraQ as unknown[]) = [{ a: 1 }]; }) != null], [true, true]);
+eq('位置の空文字は受け付けない（0 に飛ばない）', applyT(t1, { [`t.${e0.id}.x`]: '' }).elec[0].x, x0);
+eq('既にある id で足した行は「足した」にならない', currentT(applyT(t1, { [`t+.${e0.id}`]: JSON.stringify({ k: 'fan', n: 'x', x: 1, y: 1, side: 'C' }) }), `t+.${e0.id}`), null);
+eq('無い器具の行は効かない', currentT(applyT(t1, { 't.nosuch.x': 5 }), 't.nosuch.x'), null);
 console.log(`${pass} passed, ${fail} failed (with trace)`);
 if (fail) process.exit(1);

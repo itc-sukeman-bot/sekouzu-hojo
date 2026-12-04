@@ -230,11 +230,14 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
                 const mine = sel === e.id || editId === e.id;
                 return (
                   <g key={e.id} data-id={e.id}>
+                    {/* 記号・文字・引出線は押せない（ほかの器具の当たり判定をふさがない）。押せるのは下の当たり判定の円だけ */}
+                    <g pointerEvents="none">
                     {tx != null && ty != null && Math.hypot(tx - e.x, ty - e.y) > 30 ? (
                       <g><path d={`M${tx * k} ${ty * k}L${cx} ${cy}`} stroke={RED} strokeWidth={0.45} /><circle cx={tx * k} cy={ty * k} r={1.1} fill={RED} /></g>
                     ) : null}
                     {traceSymbol({ ...e, y2p: e.y2 != null ? e.y2 * k : undefined }, cx, cy, hot)}
                     {lab ? <text x={labX} y={labY} fontSize={labFs} fill={RED} fontWeight={700} stroke="#fff" strokeWidth={labFs * 0.3} paintOrder="stroke">{lab}</text> : null}
+                    </g>
                     {drag && !placing ? (
                       <>
                         <circle cx={cx} cy={cy} r={mine ? hitR : Math.min(hitR, R * 1.8 + 3 / sc)} fill={mine ? 'rgba(224,138,0,0.18)' : 'none'}

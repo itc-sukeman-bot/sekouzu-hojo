@@ -301,17 +301,17 @@ def line(t, y, fs=7.6, fill='#111', bold=False, x=LX + 4, indent=10, maxx=None):
         if i: y += fs * 1.3
         lg.append(f'<text x="{x + (indent if i else 0):.1f}" y="{y:.1f}" font-size="{fs}" fill="{fill}"{" font-weight=\"700\"" if bold else ""}>{html.escape(r)}</text>')
     return y
-KN = OrderedDict([('sw', 'スイッチ（●の数＝連数。' + ('連数・3路は回答で確定）' if D.get('CF') else '連数・3路は推定）')), ('light', '照明（種類の記入なし）。破線の丸と「推定」＝元図の丸が不明瞭で、線の終わりを照明と推定'), ('dl', 'ダウンライト'), ('fan', '換気扇'),
+KN = OrderedDict([('sw', 'スイッチ（●の数＝連数。' + ('連数・3路は回答で確定）' if D.get('CF') else '連数・3路は推定）')), ('light', '照明（引掛シーリング。ブラケットは文字で示す）' if D.get('CEIL') else '照明（種類の記入なし）。破線の丸と「推定」＝元図の丸が不明瞭で、線の終わりを照明と推定'), ('dl', 'ダウンライト'), ('fan', '換気扇'),
                   ('out', 'コンセント（数字＝口数・E＝接地）'), ('ac', 'エアコン用コンセント'), ('emp', '空配管（器具なし・配管のみ）'), ('tv', 'TV・CATV端子'), ('tel', 'TEL端子'), ('acu', 'エアコン（本体）'), ('rail', 'ライティングレール'), ('ih', 'インターホン')])
 cnt = Counter(e['k'] for e in E)
 y = 36
 y = line(D['TITLE'], y, fs=11.5, bold=True, x=LX) + 14
 y = line('元図：' + D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した（方眼だけ消した）。電気は赤の手書きを記号に起こし、付く壁の内側に寄せた。高さは元図に無い（「H1200」の1か所だけ記入あり）。', y, fs=7, fill='#444', x=LX, indent=0) + 16
-y = line(('凡例と数（計%d。「TV2」はすけまん回答でTV端子＋コンセントに分けた）' if D.get('CF') else '凡例と数（元図の赤印と1対1・計%d）') % len(E), y, fs=9, bold=True, x=LX) + 4
+y = line(('凡例と数（計%d。「TV2」「TEL2」「TV TV」はすけまん回答で器具ごとに分けた）' if D.get('CF') else '凡例と数（元図の赤印と1対1・計%d）') % len(E), y, fs=9, bold=True, x=LX) + 4
 for kk, nm in KN.items():
     if not cnt.get(kk): continue
     y += 15
-    lg += sym(dict(k=kk, cx=LX + 10, cy=y - (9 if kk == 'rail' else 3), y2=y + 2, side='S', cnt=1, u=(kk == 'light')))
+    lg += sym(dict(k=kk, cx=LX + 10, cy=y - (9 if kk == 'rail' else 3), y2=y + 2, side='S', cnt=1, u=(kk == 'light' and not D.get('CEIL'))))
     lg.append(f'<text x="{MAXX - 14}" y="{y}" font-size="8" fill="#111" font-weight="700" text-anchor="end">{cnt.get(kk, 0)}</text>')
     y = line(nm, y, fs=7.4, x=LX + 22, indent=0, maxx=MAXX - 26)
 y += 10; y = line('・赤い小さな点と細線：文字と重なるので記号をずらした所。点が本当の位置。', y + 8, fs=7, x=LX)
@@ -329,7 +329,7 @@ for g in sorted(groups):
     lg.append(f'<text x="{LX + 4}" y="{y:.1f}" font-size="7.4" fill="{RED}" font-weight="700">{g}</text>')
     y = line('・'.join(groups[g]) + ' ← ' + ' ／ '.join(sws.get(g, ['（スイッチなし）'])), y, fs=7.2, x=LX + 14)
 y += 16
-y = line('要確認（読み切れない所）', y, fs=9, bold=True, x=LX)
+y = line('要確認（元図のまま・未回答・社内で決めること）' if D.get('CEIL') else '要確認（読み切れない所）', y, fs=9, bold=True, x=LX)
 for t in [f'{e["n"]}：{e["q"]}' for e in E if e.get('q')] + D['EXTRA_Q']:
     y = line('・' + t, y + 10, fs=7, x=LX + 4)
 y += 16
@@ -377,7 +377,7 @@ for _i, e in enumerate(E):
     if bx: t.update(lx=_r(bx[0] - e['cx']), ly=_r(bx[1] + FS - 1.2 - e['cy']))
     _tel.append(t)
 trace = {'kind': 'trace', 'project': D['TITLE'].split('（')[0].replace('　', ' '), 'source': D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した下敷き',
-         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', ('連数・3路はすけまん回答（2026-12-04）で確定' if D.get('CF') else '連数・3路は元図に書いていない。推定'), '器具の高さは元図に無い'] + D['EXTRA_Q'],
+         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', ('連数・3路はすけまん回答（2026-12-04）で確定' if D.get('CF') else '連数・3路は元図に書いていない。推定')] + (['読み切れない所は、すけまん回答（質疑 Q1〜Q4・Q6・Q8〜Q12、2026-12-04）で決めた'] if D.get('CEIL') else []) + D['EXTRA_Q'],
          'page': {'w': round(W), 'h': round(H)}, 'ptPerMm': MM, 'view': _view,
          'underlay': {'paths': UP, 'texts': UT + [{'t': t_, 'x': x_, 'y': y_, 'z': FS, 'c': '#222222', 'b': 1} for (x_, y_, t_) in D.get('DARK_NOTES', [])], 'images': _imgs},
          'elec': _tel, 'notes': [{'t': t_, 'x': x_, 'y': y_, 'why': w_, 'c': c_} for (t_, x_, y_, w_, c_) in NOTES], 'extraQ': D['EXTRA_Q']}

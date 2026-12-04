@@ -90,7 +90,9 @@ const PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 export function validateTrace(m: unknown): string | null {
   const t = m as TraceModel;
   if (!isTrace(t)) return '元図トレースではない';
-  if (typeof t.project !== 'string' || typeof t.source !== 'string' || !Array.isArray(t.assumptions)) return '名前・出典がない';
+  const strs = (a: unknown) => Array.isArray(a) && a.every((x) => typeof x === 'string');
+  if (typeof t.project !== 'string' || typeof t.source !== 'string' || !strs(t.assumptions)) return '名前・出典・起こし方がない（文字の配列）';
+  if (t.extraQ != null && !strs(t.extraQ)) return '要確認は文字の配列';
   if (!t.page || !fin(t.page.w) || !fin(t.page.h) || !fin(t.ptPerMm) || t.ptPerMm <= 0) return 'ページの大きさ・縮尺がない';
   if (t.view && ![t.view.x, t.view.y, t.view.w, t.view.h].every(fin)) return '表示範囲がおかしい';
   const u = t.underlay;
@@ -117,7 +119,8 @@ export function validateTrace(m: unknown): string | null {
     if (ids.has(e.id)) return `器具の id が重なっている（${e.id}）`;
     ids.add(e.id);
   }
-  for (const n of t.notes ?? []) if (!n || typeof n.t !== 'string' || !fin(n.x) || !fin(n.y) || (n.c != null && !COLOR.test(n.c))) return '転記の文字がおかしい';
+  if (t.notes != null && !Array.isArray(t.notes)) return '転記がおかしい';
+  for (const n of t.notes ?? []) if (!n || typeof n.t !== 'string' || !fin(n.x) || !fin(n.y) || (n.why != null && typeof n.why !== 'string') || (n.c != null && !COLOR.test(n.c))) return '転記の文字がおかしい';
   return null;
 }
 
@@ -147,7 +150,7 @@ export function applyT(base: TraceModel, ov: Overrides): TraceModel {
     if (f === 'k') { if (v === '-') e.off = true; else if (isKind(v)) e.k = v; continue; }
     if (f === 'n') { const s = String(v).trim(); if (s) e.n = s.slice(0, 200); continue; }
     if (STR.has(f)) { (e as unknown as Record<string, string>)[f] = String(v).slice(0, f === 'n' ? 200 : 40); continue; }
-    if (NUM.has(f)) { const n = Number(v); if (Number.isFinite(n)) e[f as 'x' | 'y'] = n; }
+    if (NUM.has(f)) { if (typeof v === 'string' && !v.trim()) continue; const n = Number(v); if (Number.isFinite(n)) e[f as 'x' | 'y'] = n; }
   }
   return S;
 }
@@ -166,7 +169,7 @@ export function planValueT(base: TraceModel, path: string, ov?: Overrides): numb
 
 /** いまの値（S は上書きを当てたもの） */
 export function currentT(S: TraceModel, path: string): number | string | null {
-  if (path.startsWith('t+.')) { const e = S.elec.find((x) => x.id === path.slice(3)); return e ? JSON.stringify(e) : null; }
+  if (path.startsWith('t+.')) { const e = S.elec.find((x) => x.id === path.slice(3) && x.added); return e ? JSON.stringify(e) : null; }
   const p = path.split('.');
   const e = S.elec.find((x) => x.id === p[1]);
   if (!e) return null;
