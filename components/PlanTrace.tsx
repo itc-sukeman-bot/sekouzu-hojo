@@ -121,23 +121,28 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
   const hitR = Math.max(R * 1.8, 22 / sc);   // 当たり判定：画面上で直径44px以上
   const labFs = Math.max(7.4, 10 / sc);      // 図の文字：画面上で10px以上
 
-  // 拡大・縮小しても、枠の中央が同じ所を指すように
-  const prevZoom = useRef(zoom);
+  // 拡大・縮小しても、枠の中央が図の同じ所を指すように（図が枠より細いときの左右の余白も計算に入れる）
+  const prev = useRef({ zoom, ox: 0, oy: 0 });
   useLayoutEffect(() => {
-    const el = box.current;
-    const z0 = prevZoom.current;
-    prevZoom.current = zoom;
-    if (!el || z0 === zoom) return;
-    const r = zoom / z0;
-    el.scrollLeft = (el.scrollLeft + el.clientWidth / 2) * r - el.clientWidth / 2;
-    el.scrollTop = (el.scrollTop + el.clientHeight / 2) * r - el.clientHeight / 2;
-  }, [zoom, box]);
+    const el = box.current, sv = svgRef.current;
+    if (!el || !sv) return;
+    const ox = sv.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const oy = sv.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    const p = prev.current;
+    prev.current = { zoom, ox, oy };
+    if (p.zoom === zoom) return;
+    const r = zoom / p.zoom;
+    el.scrollLeft = (el.scrollLeft + el.clientWidth / 2 - p.ox) * r + ox - el.clientWidth / 2;
+    el.scrollTop = (el.scrollTop + el.clientHeight / 2 - p.oy) * r + oy - el.clientHeight / 2;
+  }, [zoom, box, Wz]);
 
   // 選んだ記号・直している記号が、メニューやシートの下に隠れないように動かす
   const focusId = editId ?? sel;
   useEffect(() => {
     if (!focusId) return;
-    const t = window.setTimeout(() => {
+    // シート・メニューが描かれてから測る（メニューからシートを開くと focusId は変わらないので editing でも動かす）
+    let raf = 0;
+    const t = window.setTimeout(() => { raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => {
       const el = box.current;
       const sym = svgRef.current?.querySelector(`[data-id="${CSS.escape(focusId)}"]`);
       if (!el || !sym) return;
@@ -152,9 +157,9 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
       }
       if (r.top < fr.top) el.scrollTop -= fr.top - r.top + 16;
       if (r.left < fr.left || r.right > fr.right) el.scrollLeft += r.left + r.width / 2 - (fr.left + fr.width / 2);
-    }, 60);
-    return () => window.clearTimeout(t);
-  }, [focusId, box, Wz]);
+    }); }); }, 30);
+    return () => { window.clearTimeout(t); cancelAnimationFrame(raf); };
+  }, [focusId, editing, box, Wz]);
 
   // 編集モードを切ったら、置く待ち・選択を解く
   useEffect(() => { if (!drag) { setPlacing(null); setSel(null); } }, [drag]);

@@ -211,7 +211,6 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 /* 元図トレース（kind: 'trace'）。作業用なので横幅を図に使い、図の上は1行に詰める */
 .app.wide{max-width:none}
 .app.wide .sum{padding:4px 12px 2px}
-.app.wide .sum .chip,.app.wide .sum .link{min-height:32px}
 .x{min-width:44px;min-height:44px}
 .tr{position:relative}
 .trbar{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:12px;min-width:0}
@@ -239,14 +238,15 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .tpop .x44{min-width:44px;min-height:44px;font-size:18px}
 .tpop .danger{color:#e03131;border-color:#e03131}
 @media (min-width:1100px){
+  .app.wide .sum .chip,.app.wide .sum .link{min-height:32px}
   .trgrid.on{display:grid;grid-template-columns:minmax(0,1fr) 300px;align-items:start;gap:8px}
-  .trgrid.on .trside{order:0;position:sticky;top:112px;display:flex;flex-direction:column;gap:8px}
+  .trgrid.on .trside{order:0;position:sticky;top:112px;display:flex;flex-direction:column;gap:8px;max-height:calc(100dvh - 120px);overflow:auto}
   .trgrid.on .trside .palette{flex-wrap:wrap;overflow:visible}
   .trgrid.on .tpop{position:static;border:1px solid #e08a00;border-radius:6px;box-shadow:none;padding:6px 8px}
 }
 @media (max-width:600px){
   .trbar{flex-wrap:wrap}
-  .trbar .tool~.seg~.hint.one{display:none}
+  .trbar .hint.one{display:none}
   .trbar .zoom button{padding:0 7px}
 }
 .trscroll svg{margin:0 auto}
