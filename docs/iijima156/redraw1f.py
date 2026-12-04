@@ -1,7 +1,7 @@
 """26-156 1階 電気：元図PDFの線をそのまま写し（方眼は消す）、手書きの赤印を電気記号に起こした施工図（たたき台）をSVGで出す。
 座標は元図PDFのpt（1366x1014）のまま。元図と重ねてそのまま比べられる。
 """
-import sys, html, math, os
+import sys, html, math, os, base64
 import pymupdf
 
 SRC = sys.argv[1]
@@ -92,17 +92,17 @@ E = [
     dict(k='light', n='照明（階段）',                          x=628, y=636, side='C', g='f', u=True),
     dict(k='sw',    n='スイッチ（階段・土間・ポーチ。3連と推定）',    x=676, y=765, side='S', g='f·g·h', cnt=3, way='f'),
     dict(k='light', n='照明（土間）',                          x=629, y=718, side='C', g='g'),
-    dict(k='light', n='照明（ポーチ・外）',                      x=713, y=802, side='X', g='h', lab='外'),
+    dict(k='light', n='照明（ポーチ・外）',                      x=719, y=802, side='X', g='h', lab='外'),
     # 洋室13.26
     dict(k='sw',    n='スイッチ（洋室13.26 北の入口）',             x=745, y=410, side='N', g='e', way='e'),
     dict(k='light', n='照明（洋室13.26）',                      x=837, y=507, side='C', g='e', u=True),
     dict(k='tv',    n='TV2（洋室13.26）',                      x=930, y=441, side='E', lab='TV2', q='「TV2」＝TV端子2つ／TV＋コンセント2口 のどちらか'),
     dict(k='out',   n='コンセント 2口（洋室13.26 南）',           x=911, y=604, side='S', lab='2'),
     # 和室（元図は TV2 の下に SW。壁に並べるため左右に分けた）
-    dict(k='out',   n='コンセント 2口（和室 北東）',               x=905, y=214, side='N', lab='2'),
+    dict(k='out',   n='コンセント 2口（和室 北東）',               x=932, y=207, side='N', lab='2'),
     dict(k='light', n='照明（和室）',                          x=855, y=315, side='C', g='i', u=True),
-    dict(k='tv',    n='TV2（和室）',                           x=864, y=385, side='S', lab='TV2', q='「TV2」の意味'),
-    dict(k='sw',    n='スイッチ（和室）',                       x=894, y=398, side='S', g='i'),
+    dict(k='tv',    n='TV2（和室）',                           x=884, y=380, side='S', lab='TV2', q='「TV2」の意味'),
+    dict(k='sw',    n='スイッチ（和室）',                       x=908, y=391, side='S', g='i'),
     # 洋室16.56
     dict(k='sw',    n='スイッチ（洋室16.56）',                    x=748, y=663, side='W', g='j', q='DL4・照明1の5本が1点から。片切1つか連数があるか不明'),
     dict(k='out',   n='コンセント 2口（洋室16.56 入口）',          x=748, y=681, side='W', lab='2'),
@@ -112,7 +112,7 @@ E = [
     dict(k='dl',    n='ダウンライト（南東）',                     x=943, y=775, side='C', g='j'),
     dict(k='light', n='照明（洋室16.56 中央）',                   x=853, y=705, side='C', g='j'),
     dict(k='tv',    n='TV2（洋室16.56）',                      x=941, y=815, side='S', lab='TV2', q='「TV2」の意味'),
-    dict(k='tv',    n='CATV（洋室16.56）',                     x=970, y=812, side='S', lab='CATV'),
+    dict(k='tv',    n='CATV（洋室16.56）',                     x=975, y=813, side='S', lab='CATV'),
 ]
 NOTES_BLUE = [  # 青の手書き（元図のとおり転記）
     ('CH', 590, 378, 'キッチン 流し（冷温水）'), ('ガス', 556, 462, 'キッチン 西の窓ぎわ'), ('ガス', 588, 486, 'キッチン コンロ'),
@@ -144,6 +144,14 @@ for (t, x, y, why) in NOTES_BLUE:
 WB = [(r.x0, r.y0, r.x1, r.y1) for r in walls]
 BL = (752, 388, 962, 416)      # 黒の手書き線の範囲
 out = []
+_wb = base64.b64encode(open(os.path.join(os.path.dirname(OUT) or '.', 'wires3.png'), 'rb').read()).decode()
+out.append(f'<image x="0" y="0" width="{W:.0f}" height="{H:.0f}" opacity="0.75" href="data:image/png;base64,{_wb}"/>')
+import numpy as _np
+from PIL import Image as _Im
+_wa = _np.array(_Im.open(os.path.join(os.path.dirname(OUT) or '.', 'wires3.png')))[..., 3] > 0
+def wire_px(c):
+    x0, y0, x1, y1 = [int(v * 3) for v in c]
+    return int(_wa[max(0, y0):max(0, y1), max(0, x0):max(0, x1)].sum())
 unsnapped = []
 placed = []
 def crosses(x0, y0, x1, y1):
@@ -244,7 +252,7 @@ for e in E:
     rows_opts = [[txt]] + ([[parts[0], ' '.join(parts[1:])]] if len(parts) > 1 else []) + ([[' '.join(parts[:2]), ' '.join(parts[2:])]] if len(parts) > 2 else [])
     others = tb + placed + WB + [l[0] for l in labels] + [BL]
     def near(c): return (min(max(cx, c[0]), c[2]), min(max(cy, c[1]), c[3]))
-    def ok(c, obs): return not any(ov(c, b) for b in obs) and not crosses(cx, cy, *near(c))
+    def ok(c, obs): return not any(ov(c, b) for b in obs) and not crosses(cx, cy, *near(c)) and (obs is not others or wire_px(c) < 6)
     bx = None
     for obs, chk in ((others, True), (tb + WB + [l[0] for l in labels], True), (tb + WB + placed + [l[0] for l in labels] + [BL], False)):
         for rows in rows_opts:
@@ -310,7 +318,7 @@ for kk, nm in KN.items():
     y = line(nm, y, fs=7.4, x=LX + 22, indent=0, maxx=MAXX - 26)
 y += 10; y = line('・赤い小さな点と細線：文字と重なるので記号をずらした所。点が本当の位置。', y + 8, fs=7, x=LX)
 y += 16
-y = line('結線（英字が同じものを同じスイッチで点ける）', y, fs=9, bold=True, x=LX)
+y = line('結線（細い赤線＝元図の手書きの線をそのまま写したもの。英字は確かめ用：同じ英字を同じスイッチで点ける）', y, fs=9, bold=True, x=LX)
 groups = OrderedDict()
 for e in E:
     if e['k'] != 'sw' and e.get('g'): groups.setdefault(e['g'], []).append(e['n'] + ('（推定）' if e.get('u') else ''))
