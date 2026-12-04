@@ -207,6 +207,8 @@ def sym(e):
         s.append(f'<circle cx="{cx:.2f}" cy="{cy:.2f}" r="{R:.2f}" {st}/><path d="M{cx-R*0.75:.2f} {cy}C{cx-R*0.4:.2f} {cy-R*0.9:.2f} {cx-R*0.1:.2f} {cy+R*0.9:.2f} {cx:.2f} {cy}C{cx+R*0.1:.2f} {cy-R*0.9:.2f} {cx+R*0.4:.2f} {cy+R*0.9:.2f} {cx+R*0.75:.2f} {cy}" stroke="{RED}" stroke-width="0.7" fill="none"/>')
     elif k == 'tv':
         s.append(f'<g transform="translate({cx:.2f} {cy:.2f}) rotate({a})"><circle r="{R}" {st}/><path d="M{-R} 0A{R} {R} 0 0 0 {R} 0Z" fill="{RED}"/><circle r="{R*0.42:.2f}" stroke="{RED}" stroke-width="0.7" fill="#fff"/></g>')
+    elif k == 'emp':   # 空配管（器具なし・配管のみ）：破線の四角に「空」
+        s.append(f'<rect x="{cx-R:.2f}" y="{cy-R:.2f}" width="{R*2:.2f}" height="{R*2:.2f}" stroke="{RED}" stroke-width="0.8" stroke-dasharray="1.6 1.2" fill="#fff"/><text x="{cx:.2f}" y="{cy+2:.2f}" font-size="5.6" text-anchor="middle" fill="{RED}" font-weight="700">空</text>')
     elif k == 'acu':
         s.append(f'<rect x="{cx-R*1.9:.2f}" y="{cy-R*0.75:.2f}" width="{R*3.8:.2f}" height="{R*1.5:.2f}" {st}/><text x="{cx:.2f}" y="{cy+2:.2f}" font-size="5.6" text-anchor="middle" fill="{RED}" font-weight="700">AC</text>')
     elif k == 'rail':
@@ -233,9 +235,10 @@ for e in E:
     if e.get('lab'): parts.append(e['lab'])
     if e.get('g') and not e.get('nog'): parts.append(e['g'])
     if e['k'] == 'sw':
-        if e.get('cnt', 1) > 1: parts.append(f'{e["cnt"]}連推定')
-        if e.get('way') and not e.get('noway'): parts.append(('' if e.get('cnt', 1) == 1 else e['way'] + '=') + '3路推定')
-        if e['g'] == 'j': parts.append('連数不明')
+        _sf = '' if D.get('CF') else '推定'   # 連数・3路：回答で確定したら「推定」を外す
+        if e.get('cnt', 1) > 1: parts.append(f'{e["cnt"]}連{_sf}')
+        if e.get('way') and not e.get('noway'): parts.append(('' if e.get('cnt', 1) == 1 else e['way'] + '=') + '3路' + _sf)
+        if e['g'] == 'j' and not D.get('CF'): parts.append('連数不明')
     if e.get('u'): parts.append('推定')
     if e.get('q') and e['k'] != 'sw': parts.append('要確認')
     if not parts: continue
@@ -298,13 +301,13 @@ def line(t, y, fs=7.6, fill='#111', bold=False, x=LX + 4, indent=10, maxx=None):
         if i: y += fs * 1.3
         lg.append(f'<text x="{x + (indent if i else 0):.1f}" y="{y:.1f}" font-size="{fs}" fill="{fill}"{" font-weight=\"700\"" if bold else ""}>{html.escape(r)}</text>')
     return y
-KN = OrderedDict([('sw', 'スイッチ（●の数＝連数。連数・3路は推定）'), ('light', '照明（種類の記入なし）。破線の丸と「推定」＝元図の丸が不明瞭で、線の終わりを照明と推定'), ('dl', 'ダウンライト'), ('fan', '換気扇'),
-                  ('out', 'コンセント（数字＝口数・E＝接地）'), ('ac', '「空」（エアコン用？）'), ('tv', 'TV・CATV端子'), ('tel', 'TEL端子'), ('acu', 'エアコン（本体）'), ('rail', 'ライティングレール'), ('ih', 'インターホン')])
+KN = OrderedDict([('sw', 'スイッチ（●の数＝連数。' + ('連数・3路は回答で確定）' if D.get('CF') else '連数・3路は推定）')), ('light', '照明（種類の記入なし）。破線の丸と「推定」＝元図の丸が不明瞭で、線の終わりを照明と推定'), ('dl', 'ダウンライト'), ('fan', '換気扇'),
+                  ('out', 'コンセント（数字＝口数・E＝接地）'), ('ac', 'エアコン用コンセント'), ('emp', '空配管（器具なし・配管のみ）'), ('tv', 'TV・CATV端子'), ('tel', 'TEL端子'), ('acu', 'エアコン（本体）'), ('rail', 'ライティングレール'), ('ih', 'インターホン')])
 cnt = Counter(e['k'] for e in E)
 y = 36
 y = line(D['TITLE'], y, fs=11.5, bold=True, x=LX) + 14
 y = line('元図：' + D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した（方眼だけ消した）。電気は赤の手書きを記号に起こし、付く壁の内側に寄せた。高さは元図に無い（「H1200」の1か所だけ記入あり）。', y, fs=7, fill='#444', x=LX, indent=0) + 16
-y = line('凡例と数（元図の赤印と1対1・計%d）' % len(E), y, fs=9, bold=True, x=LX) + 4
+y = line(('凡例と数（計%d。「TV2」はすけまん回答でTV端子＋コンセントに分けた）' if D.get('CF') else '凡例と数（元図の赤印と1対1・計%d）') % len(E), y, fs=9, bold=True, x=LX) + 4
 for kk, nm in KN.items():
     if not cnt.get(kk): continue
     y += 15
@@ -366,14 +369,15 @@ def _r(v): return round(v / MM)
 _tel = []
 for _i, e in enumerate(E):
     t = {k_: e[k_] for k_ in ('k', 'n', 'side', 'g', 'cnt', 'way', 'lab', 'q', 'u') if e.get(k_) not in (None, '')}
+    if D.get('CF') and e['k'] == 'sw': t['cf'] = True   # 連数・3路は回答で確定
     if e.get('nog'): t.pop('g', None)
-    t.update(id=f'e{_i + 1:02d}', x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
+    t.update(id=f"{e['k']}{round(e['x'])}_{round(e['y'])}", x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
     if e.get('y2') is not None: t['y2'] = _r(e['y2'])
     bx = _lab.get(id(e))
     if bx: t.update(lx=_r(bx[0] - e['cx']), ly=_r(bx[1] + FS - 1.2 - e['cy']))
     _tel.append(t)
 trace = {'kind': 'trace', 'project': D['TITLE'].split('（')[0].replace('　', ' '), 'source': D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した下敷き',
-         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', '連数・3路は元図に書いていない。推定', '器具の高さは元図に無い'] + D['EXTRA_Q'],
+         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', ('連数・3路はすけまん回答（2026-12-04）で確定' if D.get('CF') else '連数・3路は元図に書いていない。推定'), '器具の高さは元図に無い'] + D['EXTRA_Q'],
          'page': {'w': round(W), 'h': round(H)}, 'ptPerMm': MM, 'view': _view,
          'underlay': {'paths': UP, 'texts': UT + [{'t': t_, 'x': x_, 'y': y_, 'z': FS, 'c': '#222222', 'b': 1} for (x_, y_, t_) in D.get('DARK_NOTES', [])], 'images': _imgs},
          'elec': _tel, 'notes': [{'t': t_, 'x': x_, 'y': y_, 'why': w_, 'c': c_} for (t_, x_, y_, w_, c_) in NOTES], 'extraQ': D['EXTRA_Q']}

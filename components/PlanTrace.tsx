@@ -25,7 +25,7 @@ interface Props {
 const RED = '#d6336c';
 const R = 5.6;   // 記号の半径（pt）
 const ROT: Record<string, number> = { S: 0, N: 180, E: -90, W: 90 };
-const PALETTE: TKind[] = ['out', 'sw', 'light', 'dl', 'tv', 'tel', 'ac', 'acu', 'fan', 'ih'];
+const PALETTE: TKind[] = ['out', 'sw', 'light', 'dl', 'tv', 'tel', 'ac', 'acu', 'fan', 'ih', 'emp'];
 
 /** 記号（座標は pt） */
 export function traceSymbol(e: Pick<TElec, 'k' | 'side'> & Partial<Pick<TElec, 'cnt' | 'u'>> & { y2p?: number }, cx: number, cy: number, hot = false) {
@@ -46,6 +46,7 @@ export function traceSymbol(e: Pick<TElec, 'k' | 'side'> & Partial<Pick<TElec, '
     case 'dl': return <g><circle cx={cx} cy={cy} r={R} {...st} /><text x={cx} y={cy + 2.1} fontSize={5.6} textAnchor="middle" fill={RED} fontWeight={700}>DL</text></g>;
     case 'fan': return <g><circle cx={cx} cy={cy} r={R} {...st} /><path d={`M${cx - R * 0.75} ${cy}C${cx - R * 0.4} ${cy - R * 0.9} ${cx - R * 0.1} ${cy + R * 0.9} ${cx} ${cy}C${cx + R * 0.1} ${cy - R * 0.9} ${cx + R * 0.4} ${cy + R * 0.9} ${cx + R * 0.75} ${cy}`} stroke={RED} strokeWidth={0.7} fill="none" /></g>;
     case 'acu': return <g><rect x={cx - R * 1.9} y={cy - R * 0.75} width={R * 3.8} height={R * 1.5} {...st} /><text x={cx} y={cy + 2} fontSize={5.6} textAnchor="middle" fill={RED} fontWeight={700}>AC</text></g>;
+    case 'emp': return <g><rect x={cx - R} y={cy - R} width={R * 2} height={R * 2} stroke={st.stroke} strokeWidth={0.8} strokeDasharray="1.6 1.2" fill="#fff" /><text x={cx} y={cy + 2} fontSize={5.6} textAnchor="middle" fill={RED} fontWeight={700}>空</text></g>;
     case 'rail': { const y2 = e.y2p ?? cy + 40; return <g><path d={`M${cx} ${cy}V${y2}`} stroke={st.stroke} strokeWidth={2.6} strokeLinecap="round" /><path d={`M${cx - R * 0.8} ${cy}H${cx + R * 0.8}M${cx - R * 0.8} ${y2}H${cx + R * 0.8}`} stroke={RED} strokeWidth={0.8} /></g>; }
     default: return <circle cx={cx} cy={cy} r={R} {...st} />;
   }
@@ -57,8 +58,9 @@ export function traceLabel(e: TElec): string {
   if (e.lab) parts.push(e.lab);
   if (e.g && e.g !== e.lab) parts.push(e.g);
   if (e.k === 'sw') {
-    if ((e.cnt ?? 1) > 1) parts.push(`${e.cnt}連推定`);
-    if (e.way) parts.push('3路推定');
+    const sf = e.cf ? '' : '推定';   // 回答で確定したら「推定」を外す
+    if ((e.cnt ?? 1) > 1) parts.push(`${e.cnt}連${sf}`);
+    if (e.way) parts.push(`3路${sf}`);
   }
   if (e.u) parts.push('推定');
   if (e.q && e.k !== 'sw') parts.push('要確認');

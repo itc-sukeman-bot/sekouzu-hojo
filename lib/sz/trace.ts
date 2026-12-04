@@ -15,13 +15,14 @@
  */
 import type { Check } from './checks';
 
-export type TKind = 'sw' | 'light' | 'dl' | 'fan' | 'out' | 'ac' | 'acu' | 'tv' | 'tel' | 'ih' | 'rail';
+export type TKind = 'sw' | 'light' | 'dl' | 'fan' | 'out' | 'ac' | 'acu' | 'tv' | 'tel' | 'ih' | 'rail' | 'emp';
 export interface TElec {
   id: string;
   k: TKind; n: string;
   x: number; y: number;              // 位置（mm）
   side: 'N' | 'S' | 'E' | 'W' | 'C' | 'X';   // 付く壁の向き（C＝天井、X＝外）
   g?: string; cnt?: number; way?: string; lab?: string; q?: string; u?: boolean;
+  cf?: boolean;                      // スイッチの連数・3路が回答で確定（「推定」を外す）
   y2?: number;                       // レールの終わり（mm）
   tx?: number; ty?: number;          // 元図の赤印の位置（mm）。ずらしたら点と細線で示す
   lx?: number; ly?: number;          // 図の文字の位置（記号からのずれ・mm）
@@ -51,7 +52,7 @@ export type Overrides = Record<string, number | string>;
 
 export const T_NAME: Record<TKind, string> = {
   sw: 'スイッチ', light: '照明', dl: 'ダウンライト', fan: '換気扇', out: 'コンセント', ac: 'エアコン用コンセント',
-  acu: 'エアコン（本体）', tv: 'TV端子', tel: 'TEL端子', ih: 'インターホン', rail: 'ライティングレール',
+  acu: 'エアコン（本体）', tv: 'TV端子', tel: 'TEL端子', ih: 'インターホン', rail: 'ライティングレール', emp: '空配管',
 };
 const STR = new Set(['lab', 'n', 'k', 'g']);
 const NUM = new Set(['x', 'y']);
@@ -77,6 +78,7 @@ export function cleanElec(o: unknown): TElec | null {
   for (const f of ['g', 'lab', 'q', 'way'] as const) if (typeof e[f] === 'string') out[f] = (e[f] as string).slice(0, 200);
   for (const f of ['cnt', 'y2', 'tx', 'ty', 'lx', 'ly'] as const) if (fin(e[f])) out[f] = e[f] as number;
   if (e.u === true) out.u = true;
+  if (e.cf === true) out.cf = true;
   if (e.added === true) out.added = true;
   return out;
 }
@@ -218,7 +220,7 @@ export function checksT(S: TraceModel): Check[] {
   for (const e of E) {
     if (e.q) A.push({ lv: 'wa', t: `${e.n}`, val: e.q, fix: '元図を書いた人・すけまんに確認（質疑資料）', zone: '' });
     if (e.u) A.push({ lv: 'wa', t: `${e.n}：元図の丸が不明瞭`, val: '線の終わりを照明と推定', fix: '照明でよいか確認', zone: '' });
-    if (e.k === 'sw' && ((e.cnt ?? 1) > 1 || e.way)) A.push({ lv: 'wa', t: `${e.n}：連数・3路は推定`, val: `${(e.cnt ?? 1) > 1 ? `${e.cnt}連` : '片切'}${e.way ? '・3路' : ''}`, fix: '元図に書いていない。確認する', zone: '' });
+    if (e.k === 'sw' && !e.cf && ((e.cnt ?? 1) > 1 || e.way)) A.push({ lv: 'wa', t: `${e.n}：連数・3路は推定`, val: `${(e.cnt ?? 1) > 1 ? `${e.cnt}連` : '片切'}${e.way ? '・3路' : ''}`, fix: '元図に書いていない。確認する', zone: '' });
   }
   const cnt = new Map<string, number>();
   for (const e of E) cnt.set(T_NAME[e.k] ?? e.k, (cnt.get(T_NAME[e.k] ?? e.k) ?? 0) + 1);
