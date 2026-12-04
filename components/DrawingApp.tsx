@@ -40,6 +40,12 @@ const loadQ = (): Pending[] => { try { return JSON.parse(localStorage.getItem(QK
 const saveQ = (q: Pending[]) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* 預けられなくても画面は動かす */ } };
 const LKEY = 'sz-layers';
 const BATCH = 'batch:';
+/** 元図トレースで入力シートを開いてよい path か：ある器具の決まった項目、または画面で足した器具（URL を手で作っても無い行は書かない） */
+const traceEditable = (S: { elec: { id: string; added?: boolean }[] }, p: string) => {
+  const [h, id, f] = p.split('.');
+  if (h === 't+') return S.elec.some((e) => e.id === id && e.added) && f === undefined;
+  return h === 't' && ['x', 'y', 'lab', 'n', 'k', 'g'].includes(f) && S.elec.some((e) => e.id === id);
+};
 
 export default function DrawingApp({ store, siteId, drawingId, base, title, readOnly, onBack }: Props) {
   const [rows, setRows] = useState<MeasRow[]>([]);
@@ -405,7 +411,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         ) : null}
       </main>
 
-      {edit && !(st.v3 && !edit.startsWith('t+.') && !st.v3.S.elec.some((e) => e.id === edit.split('.')[1])) ? (
+      {edit && !(st.v3 && !traceEditable(st.v3.S, edit)) ? (
         <EditSheet path={edit} label={eng.label(edit)} options={eng.choices(st, edit)}
           current={eng.show(st, edit, currentOf(edit))} currentRaw={currentOf(edit)} plan={eng.show(st, edit, eng.plan(edit))}
           changed={changed.has(edit)} readOnly={readOnly} text={eng.isText?.(edit) ?? false} required={!!st.v3 && /\.n$/.test(edit)}
