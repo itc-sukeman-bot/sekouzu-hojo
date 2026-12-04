@@ -237,6 +237,13 @@ eq('確かめ：画像は PNG の data だけ', [bad((m) => { m.underlay.images[
 eq('確かめ：id が重なる', bad((m) => { m.elec[1].id = m.elec[0].id; }) != null, true);
 eq('確かめ：縮尺が0', bad((m) => { m.ptPerMm = 0; }) != null, true);
 eq('確かめ：起こし方・要確認は文字だけ（画面が落ちない）', [bad((m) => { (m.assumptions as unknown[]) = [{ a: 1 }]; }) != null, bad((m) => { (m.extraQ as unknown[]) = [{ a: 1 }]; }) != null], [true, true]);
+eq('連数の巨大な足す行は無視（描画が固まらない）', applyT(t1, { 't+.x1': JSON.stringify({ k: 'sw', n: 'a', x: 1, y: 1, cnt: 1e9 }) }).elec.length, 41);
+eq('図面の連数が範囲外・文字なら確かめで弾く', [bad((m) => { m.elec[2].cnt = 1e9; }) != null, bad((m) => { (m.elec[2] as unknown as { cnt: string }).cnt = '1000000000'; }) != null], [true, true]);
+eq('表示範囲・ページの大きさが 0 以下は弾く', [bad((m) => { m.view!.w = 0; }) != null, bad((m) => { m.page.w = -1; }) != null], [true, true]);
+eq('位置の巨大な値は受け付けない', applyT(t1, { [`t.${e0.id}.x`]: 1e300 }).elec[0].x, x0);
+// id は data_*.py に書いて固定。作り直しで変わったら、付いていた直しが外れるので落とす
+eq('器具の id（1階）が変わっていない', t1.elec.map((e) => e.id), ["fan588_263", "light624_293", "sw683_284", "sw683_354", "light702_322", "out749_355", "out749_388", "out628_357", "out626_488", "out646_488", "emp668_498", "out685_526", "out603_514", "light626_528", "sw683_567", "ih630_590", "sw640_623", "light628_636", "sw676_765", "light629_718", "light719_802", "sw745_410", "light837_507", "tv930_441", "out930_453", "out911_604", "out932_207", "light855_315", "tv897_380", "out885_380", "sw897_391", "sw748_663", "out748_681", "dl780_640", "dl948_640", "dl792_783", "dl943_775", "light853_705", "tv941_815", "out927_815", "tv975_813"]);
+eq('器具の id（2階）が変わっていない', t2.elec.map((e) => e.id), ["light757_176", "out743_176", "sw760_197", "tv762_214", "out774_214", "out928_207", "light838_256", "out798_327", "sw796_339", "acu698_252", "out688_252", "tv710_252", "tv722_252", "rail693_272", "sw720_420", "tel587_425", "out587_437", "out598_463", "light633_483", "sw627_513", "out713_466", "sw773_423", "light861_503", "out788_522", "out935_441", "sw738_645", "light770_749", "sw801_622", "light868_622", "light905_725", "tv983_634", "out983_648", "out983_784", "out840_795", "tel858_814"]);
 eq('位置の空文字は受け付けない（0 に飛ばない）', applyT(t1, { [`t.${e0.id}.x`]: '' }).elec[0].x, x0);
 eq('既にある id で足した行は「足した」にならない', currentT(applyT(t1, { [`t+.${e0.id}`]: JSON.stringify({ k: 'fan', n: 'x', x: 1, y: 1, side: 'C' }) }), `t+.${e0.id}`), null);
 eq('無い器具の行は効かない', currentT(applyT(t1, { 't.nosuch.x': 5 }), 't.nosuch.x'), null);

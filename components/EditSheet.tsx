@@ -55,14 +55,14 @@ export default function EditSheet({ path, label, options: opts, current, current
               {opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
           ) : text ? (
-            // 長い名前も切れずに見えるよう、折り返す欄にする（改行は入れない。Enter で確定）
+            // 長い名前も切れずに見えるよう、折り返す欄にする（改行は入れない。Enter で確定。日本語の変換を確定する Enter では保存しない）
             <textarea ref={area} className="big" value={val} aria-label="文字" rows={val.length > 18 ? 2 : 1} style={{ resize: 'none' }}
               onChange={(e) => { setVal(e.target.value.replace(/\n/g, '')); setErr(''); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } }} />
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); ok(); } }} />
           ) : (
             <input ref={inp} className="big num" inputMode="decimal" value={val} aria-label="実測（mm）"
               onChange={(e) => { setVal(e.target.value); setErr(''); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') ok(); }} />
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) ok(); }} />
           )}
           {err ? <div className="err">{err}</div> : null}
           <div className="sheetbtns">

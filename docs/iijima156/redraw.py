@@ -366,12 +366,14 @@ _ys = [r.y0 for r in _bx] + [r.y1 for r in _bx] + [i['y'] for i in _imgs] + [i['
 _view = {'x': round(min(_xs) - 12), 'y': round(min(_ys) - 12), 'w': round(max(_xs) - min(_xs) + 24), 'h': round(max(_ys) - min(_ys) + 24)}
 print('view', _view)
 def _r(v): return round(v / MM)
+assert all(e.get('id') for e in E) and len({e['id'] for e in E}) == len(E), 'data_*.py の器具に重ならない id が要る'
 _tel = []
 for _i, e in enumerate(E):
     t = {k_: e[k_] for k_ in ('k', 'n', 'side', 'g', 'cnt', 'way', 'lab', 'q', 'u') if e.get(k_) not in (None, '')}
     if D.get('CF') and e['k'] == 'sw': t['cf'] = True   # 連数・3路は回答で確定
     if e.get('nog'): t.pop('g', None)
-    t.update(id=f"{e['k']}{round(e['x'])}_{round(e['y'])}", x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
+    # id は data_*.py に書いて固定する（位置を直して作り直しても、付いていた直しが外れないように）
+    t.update(id=e['id'], x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
     if e.get('y2') is not None: t['y2'] = _r(e['y2'])
     bx = _lab.get(id(e))
     if bx: t.update(lx=_r(bx[0] - e['cx']), ly=_r(bx[1] + FS - 1.2 - e['cy']))

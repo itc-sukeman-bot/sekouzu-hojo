@@ -62,6 +62,9 @@ const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const isKind = (v: unknown): v is TKind => typeof v === 'string' && Object.prototype.hasOwnProperty.call(T_NAME, v);
 const SIDES = new Set(['N', 'S', 'E', 'W', 'C', 'X']);
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
+export const MAXCNT = 6;
+/** 位置（mm）として受け付ける範囲：±100m。外れた値は捨てる（図の外へ飛んでつまめなくなるのを防ぐ） */
+const inRange = (v: unknown): v is number => fin(v) && Math.abs(v) <= 100000;
 
 /** 足す器具の id（時刻＋乱数。端末をまたいでもぶつからない） */
 export function newId(): string {
@@ -73,10 +76,11 @@ export function newId(): string {
 export function cleanElec(o: unknown): TElec | null {
   const e = o as Record<string, unknown>;
   if (!e || typeof e !== 'object') return null;
-  if (typeof e.id !== 'string' || !ID.test(e.id) || !isKind(e.k) || typeof e.n !== 'string' || !e.n.trim() || !fin(e.x) || !fin(e.y)) return null;
+  if (typeof e.id !== 'string' || !ID.test(e.id) || !isKind(e.k) || typeof e.n !== 'string' || !e.n.trim() || !inRange(e.x) || !inRange(e.y)) return null;
+  if (e.cnt != null && !(Number.isInteger(e.cnt) && (e.cnt as number) >= 1 && (e.cnt as number) <= MAXCNT)) return null;   // 連数は 1〜6 の整数だけ（巨大な数で描画が固まらないように）
   const out: TElec = { id: e.id, k: e.k, n: e.n.slice(0, 200), x: e.x, y: e.y, side: SIDES.has(e.side as string) ? (e.side as TElec['side']) : 'C' };
   for (const f of ['g', 'lab', 'q', 'way'] as const) if (typeof e[f] === 'string') out[f] = (e[f] as string).slice(0, 200);
-  for (const f of ['cnt', 'y2', 'tx', 'ty', 'lx', 'ly'] as const) if (fin(e[f])) out[f] = e[f] as number;
+  for (const f of ['cnt', 'y2', 'tx', 'ty', 'lx', 'ly'] as const) if (inRange(e[f])) out[f] = e[f] as number;
   if (e.u === true) out.u = true;
   if (e.cf === true) out.cf = true;
   if (e.added === true) out.added = true;
@@ -93,8 +97,8 @@ export function validateTrace(m: unknown): string | null {
   const strs = (a: unknown) => Array.isArray(a) && a.every((x) => typeof x === 'string');
   if (typeof t.project !== 'string' || typeof t.source !== 'string' || !strs(t.assumptions)) return '名前・出典・起こし方がない（文字の配列）';
   if (t.extraQ != null && !strs(t.extraQ)) return '要確認は文字の配列';
-  if (!t.page || !fin(t.page.w) || !fin(t.page.h) || !fin(t.ptPerMm) || t.ptPerMm <= 0) return 'ページの大きさ・縮尺がない';
-  if (t.view && ![t.view.x, t.view.y, t.view.w, t.view.h].every(fin)) return '表示範囲がおかしい';
+  if (!t.page || !fin(t.page.w) || !fin(t.page.h) || t.page.w <= 0 || t.page.h <= 0 || !fin(t.ptPerMm) || t.ptPerMm <= 0) return 'ページの大きさ・縮尺がない';
+  if (t.view && (![t.view.x, t.view.y, t.view.w, t.view.h].every(fin) || t.view.w <= 0 || t.view.h <= 0)) return '表示範囲がおかしい';
   const u = t.underlay;
   if (!u || !Array.isArray(u.paths) || !Array.isArray(u.texts) || !Array.isArray(u.images)) return '下敷きがない（線・文字・画像の配列）';
   for (const p of u.paths) {
@@ -149,8 +153,8 @@ export function applyT(base: TraceModel, ov: Overrides): TraceModel {
     const f = p[2];
     if (f === 'k') { if (v === '-') e.off = true; else if (isKind(v)) e.k = v; continue; }
     if (f === 'n') { const s = String(v).trim(); if (s) e.n = s.slice(0, 200); continue; }
-    if (STR.has(f)) { (e as unknown as Record<string, string>)[f] = String(v).slice(0, f === 'n' ? 200 : 40); continue; }
-    if (NUM.has(f)) { if (typeof v === 'string' && !v.trim()) continue; const n = Number(v); if (Number.isFinite(n)) e[f as 'x' | 'y'] = n; }
+    if (STR.has(f)) { (e as unknown as Record<string, string>)[f] = String(v).slice(0, 40); continue; }   // 図の文字・結線の英字（名前は上で 200 字）
+    if (NUM.has(f)) { if (typeof v === 'string' && !v.trim()) continue; const n = Number(v); if (inRange(n)) e[f as 'x' | 'y'] = n; }
   }
   return S;
 }

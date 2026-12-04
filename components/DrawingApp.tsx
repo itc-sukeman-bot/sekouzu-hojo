@@ -208,15 +208,18 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       let q = loadQ();
       const idx = q.map((x) => x.drawingId).lastIndexOf(drawingId);
       const bn = idx >= 0 ? q[idx].note : '';
-      if (bn?.startsWith(BATCH)) q = q.filter((x) => !(x.drawingId === drawingId && x.note === bn));
-      else if (idx >= 0) q.splice(idx, 1);
-      saveQ(q);
-      // 同じまとめのうち、先に送れていた行も一緒に戻す
       if (bn?.startsWith(BATCH)) {
-        try { for (const r of rows.filter((x) => !x.undone_at && x.note === bn)) await store.undoMeasurement(r.id); await reload(); }
-        catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-      }
+        // 同じまとめのうち、先に送れていた行も一緒に戻す。手元の rows は古いことがあるので DB から読み直して探す。
+        // DB 側を取り消せなかったときは預け中も消さない（半分だけ戻るのを防ぐ。もう一度押せばやり直せる）
+        try {
+          const fresh = await store.loadMeasurements(drawingId);
+          for (const r of fresh.filter((x) => !x.undone_at && x.note === bn)) await store.undoMeasurement(r.id);
+        } catch (e) { setErr('元に戻せませんでした（つながったらもう一度）：' + (e instanceof Error ? e.message : String(e))); return; }
+        q = q.filter((x) => !(x.drawingId === drawingId && x.note === bn));
+      } else if (idx >= 0) q.splice(idx, 1);
+      saveQ(q);
       setPending(q.filter((x) => x.drawingId === drawingId));
+      if (bn?.startsWith(BATCH)) void reload();
       return;
     }
     const last = [...rows].filter((r) => !r.undone_at).sort((a, b) => (a.measured_at < b.measured_at ? 1 : -1))[0];
@@ -396,7 +399,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         ) : null}
       </main>
 
-      {edit && !(st.v3 && !edit.startsWith('t+.') && eng.current(st, edit) == null && eng.plan(edit) == null && !eng.isText?.(edit)) ? (
+      {edit && !(st.v3 && !edit.startsWith('t+.') && !st.v3.S.elec.some((e) => e.id === edit.split('.')[1])) ? (
         <EditSheet path={edit} label={eng.label(edit)} options={eng.choices(st, edit)}
           current={eng.show(st, edit, currentOf(edit))} currentRaw={currentOf(edit)} plan={eng.show(st, edit, eng.plan(edit))}
           changed={changed.has(edit)} readOnly={readOnly} text={eng.isText?.(edit) ?? false} required={!!st.v3 && /\.n$/.test(edit)}

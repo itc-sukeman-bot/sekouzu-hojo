@@ -7,7 +7,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Check } from '../lib/sz/checks';
-import { newId, T_NAME, type TElec, type TKind, type TraceModel } from '../lib/sz/trace';
+import { MAXCNT, newId, T_NAME, type TElec, type TKind, type TraceModel } from '../lib/sz/trace';
 import { DragTip, useDrag, type DragOut } from './useDrag';
 import { useWidth } from './useWidth';
 
@@ -39,7 +39,7 @@ export function traceSymbol(e: Pick<TElec, 'k' | 'side'> & Partial<Pick<TElec, '
     case 'tel': return <g transform={`translate(${cx} ${cy}) rotate(${a})`}><circle r={R} {...st} />{half}<circle r={R * 0.32} fill="#fff" /></g>;
     case 'ih': return <g><g transform={`translate(${cx} ${cy}) rotate(${a})`}><circle r={R} {...st} />{half}</g><text x={cx} y={cy + 2} fontSize={5.6} textAnchor="middle" fill="#fff" fontWeight={700}>t</text></g>;
     case 'sw': {
-      const n = Math.max(1, e.cnt ?? 1), hz = e.side === 'N' || e.side === 'S';
+      const n = Math.min(MAXCNT, Math.max(1, Math.floor(Number(e.cnt) || 1))), hz = e.side === 'N' || e.side === 'S';
       return <g>{Array.from({ length: n }, (_, i) => { const d = (i - (n - 1) / 2) * R * 1.4; return <circle key={i} cx={hz ? cx + d : cx} cy={hz ? cy : cy + d} r={R * 0.55} fill={hot ? '#e08a00' : RED} />; })}</g>;
     }
     case 'light': return <circle cx={cx} cy={cy} r={R} stroke={st.stroke} strokeWidth={0.9} fill="#fff" strokeDasharray={e.u ? '1.6 1.2' : undefined} />;
@@ -289,7 +289,7 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
                   <button className="mini" onClick={() => onEdit(`t.${selEl.id}.g`)}>結線の英字</button>
                 </div>
                 <div className="selrow">
-                  {moved ? <button className="mini" onClick={() => drag.out.onCommit({ [`t.${selEl.id}.x`]: null as unknown as number, [`t.${selEl.id}.y`]: null as unknown as number })}>元の位置に戻す</button> : null}
+                  {moved ? <button className="mini" onClick={() => drag.out.onCommit(Object.fromEntries((['x', 'y'] as const).filter((a) => changed.has(`t.${selEl.id}.${a}`)).map((a) => [`t.${selEl.id}.${a}`, null])))}>元の位置に戻す</button> : null}
                   <button className="mini" onClick={() => {
                     // 複製は位置と形だけ写す（元図の赤印の位置・要確認・推定は写さない）
                     const { id: _i, tx: _tx, ty: _ty, q: _q, u: _u, off: _o, added: _a, lx: _lx, ly: _ly, ...rest } = selEl;
