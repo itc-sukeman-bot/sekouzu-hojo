@@ -34,7 +34,7 @@ interface Props {
   onBack: () => void;
 }
 
-interface Pending { drawingId: string; path: string; view: string; elev_key: string | null; plan: number | string | null; value: number | string | null; at: string; note?: string }
+interface Pending { drawingId: string; path: string; view: string; elev_key: string | null; plan: number | string | null; value: number | string | null; at: string; note?: string; partial?: boolean }
 const QKEY = 'sz-pending';
 const loadQ = (): Pending[] => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; } };
 const saveQ = (q: Pending[]) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* 預けられなくても画面は動かす */ } };
@@ -87,10 +87,13 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     const mine = q.filter((p) => p.drawingId === drawingId);
     if (!mine.length) return;
     const left: Pending[] = q.filter((p) => p.drawingId !== drawingId);
+    const sent = new Set<string>();
     for (const p of mine) {
-      try { await store.addMeasurement(drawingId, { path: p.path, view: p.view, elev_key: p.elev_key, plan: p.plan, value: p.value, note: p.note }); }
+      try { await store.addMeasurement(drawingId, { path: p.path, view: p.view, elev_key: p.elev_key, plan: p.plan, value: p.value, note: p.note }); if (p.note) sent.add(p.note); }
       catch { left.push(p); }
     }
+    // まとめの一部だけ送れたら、残りに印を付ける（元に戻すとき DB の送れた行も探すため）
+    for (const p of left) if (p.note && sent.has(p.note)) p.partial = true;
     saveQ(left);
     setPending(left.filter((p) => p.drawingId === drawingId));
     await reload();
@@ -165,7 +168,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       await reload();
     } catch {
       // 送れなかった分だけ預ける（送れた分を二重に送らない）
-      const q = [...loadQ(), ...items.filter(([path]) => !done.has(path)).map(([path, value]) => ({ drawingId, path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, at: new Date().toISOString(), note }))];
+      const q = [...loadQ(), ...items.filter(([path]) => !done.has(path)).map(([path, value]) => ({ drawingId, path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, at: new Date().toISOString(), note, partial: done.size > 0 }))];
       saveQ(q);
       setPending(q.filter((x) => x.drawingId === drawingId));
       // 一部だけ送れたときは、送れた分を読み直して画面と DB をそろえる
@@ -208,18 +211,21 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       let q = loadQ();
       const idx = q.map((x) => x.drawingId).lastIndexOf(drawingId);
       const bn = idx >= 0 ? q[idx].note : '';
-      if (bn?.startsWith(BATCH)) {
-        // 同じまとめのうち、先に送れていた行も一緒に戻す。手元の rows は古いことがあるので DB から読み直して探す。
-        // DB 側を取り消せなかったときは預け中も消さない（半分だけ戻るのを防ぐ。もう一度押せばやり直せる）
+      const partial = bn?.startsWith(BATCH) && (q.some((x) => x.drawingId === drawingId && x.note === bn && x.partial) || rows.some((r) => !r.undone_at && r.note === bn));
+      if (partial) {
+        // まとめの一部が送れているときだけ、DB を読み直して送れた行も一緒に戻す（手元の rows は古いことがある）。
+        // DB 側を取り消せなかったときは預け中も消さない（半分だけ戻るのを防ぐ。もう一度押せばやり直せる）。
+        // 全部が預け中なら DB に行は無いので、オフラインでも預け中から消すだけで戻せる
         try {
           const fresh = await store.loadMeasurements(drawingId);
           for (const r of fresh.filter((x) => !x.undone_at && x.note === bn)) await store.undoMeasurement(r.id);
         } catch (e) { setErr('元に戻せませんでした（つながったらもう一度）：' + (e instanceof Error ? e.message : String(e))); return; }
         q = q.filter((x) => !(x.drawingId === drawingId && x.note === bn));
-      } else if (idx >= 0) q.splice(idx, 1);
+      } else if (bn?.startsWith(BATCH)) q = q.filter((x) => !(x.drawingId === drawingId && x.note === bn));
+      else if (idx >= 0) q.splice(idx, 1);
       saveQ(q);
       setPending(q.filter((x) => x.drawingId === drawingId));
-      if (bn?.startsWith(BATCH)) void reload();
+      if (partial) void reload();
       return;
     }
     const last = [...rows].filter((r) => !r.undone_at).sort((a, b) => (a.measured_at < b.measured_at ? 1 : -1))[0];
