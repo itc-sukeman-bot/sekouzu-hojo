@@ -17,6 +17,8 @@ def col(c):
 # ── 1. 元図の線（方眼の点・線を除く）
 svg = []
 walls = []
+UP = []   # 下敷きの線：{d, f, fo, fr, s, sw, sd}
+UT = []   # 下敷きの文字：{t, x, y, z, c, b, r, l}
 for d in p.get_drawings():
     fill, stroke, w = d.get('fill'), d.get('color'), d.get('width') or 0
     r = d['rect']
@@ -52,6 +54,17 @@ for d in p.get_drawings():
     if fill and tuple(round(v, 1) for v in fill) == (0.0, 0.0, 0.0) and d['items'][0][0] == 're' and min(r.width, r.height) < 8:
         walls.append(r)
     svg.append(f'<path d="{dpath}" {" ".join(attrs)}/>')
+    _u = {'d': dpath}
+    if fill and 'f' in d['type']:
+        _u['f'] = col(fill)
+        if d.get('fill_opacity') is not None and d['fill_opacity'] < 1: _u['fo'] = round(d['fill_opacity'], 3)
+        if d.get('even_odd'): _u['fr'] = 1
+    if stroke and 's' in d['type']:
+        _u['s'] = col(stroke); _u['sw'] = round(w, 2)
+        if d.get('dashes') and d['dashes'] not in ('[] 0', '[] 0.0'):
+            _da = d['dashes'].split(']')[0].strip('[ ').replace(' ', ',')
+            if _da: _u['sd'] = _da
+    UP.append(_u)
 
 # 斜めの壁（多角形）も壁として当たり判定に入れる（外接矩形ではなく線分で見る）
 # ── 2. 元図の文字
@@ -70,6 +83,7 @@ for b in p.get_text('rawdict')['blocks']:
             tr = f' transform="rotate({ang:.1f} {ox:.2f} {oy:.2f})"' if abs(ang) > 1 else ''
             bb0 = s['bbox']; tl = math.hypot(bb0[2] - bb0[0], bb0[3] - bb0[1]) if False else (abs(bb0[2] - bb0[0]) if abs(dx) > 0.5 else abs(bb0[3] - bb0[1]))
             texts.append(f'<text x="{ox:.2f}" y="{oy:.2f}" font-size="{s["size"]:.1f}" fill="{fillc}"{" font-weight=\"700\"" if bold else ""} textLength="{tl:.2f}" lengthAdjust="spacingAndGlyphs"{tr}>{html.escape(t)}</text>')
+            UT.append({'t': t, 'x': round(ox, 2), 'y': round(oy, 2), 'z': round(s['size'], 1), 'c': fillc, **({'b': 1} if bold else {}), **({'r': round(ang, 1)} if abs(ang) > 1 else {}), 'l': round(tl, 2)})
             bb = s['bbox']; hgt = bb[3] - bb[1]; wid = bb[2] - bb[0]
             tb.append((bb[0] + wid * 0.02, bb[1] + hgt * 0.2, bb[2] - wid * 0.02, bb[3] - hgt * 0.12) if abs(dx) > 0.5 else (bb[0] + wid * 0.2, bb[1] + hgt * 0.02, bb[2] - wid * 0.12, bb[3] - hgt * 0.02))
 
@@ -350,10 +364,10 @@ _view = {'x': round(min(_xs) - 12), 'y': round(min(_ys) - 12), 'w': round(max(_x
 print('view', _view)
 def _r(v): return round(v / MM)
 _tel = []
-for e in E:
+for _i, e in enumerate(E):
     t = {k_: e[k_] for k_ in ('k', 'n', 'side', 'g', 'cnt', 'way', 'lab', 'q', 'u') if e.get(k_) not in (None, '')}
     if e.get('nog'): t.pop('g', None)
-    t.update(x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
+    t.update(id=f'e{_i + 1:02d}', x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
     if e.get('y2') is not None: t['y2'] = _r(e['y2'])
     bx = _lab.get(id(e))
     if bx: t.update(lx=_r(bx[0] - e['cx']), ly=_r(bx[1] + FS - 1.2 - e['cy']))
@@ -361,7 +375,7 @@ for e in E:
 trace = {'kind': 'trace', 'project': D['TITLE'].split('（')[0].replace('　', ' '), 'source': D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した下敷き',
          'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', '連数・3路は元図に書いていない。推定', '器具の高さは元図に無い'] + D['EXTRA_Q'],
          'page': {'w': round(W), 'h': round(H)}, 'ptPerMm': MM, 'view': _view,
-         'underlay': {'svg': ''.join(svg) + ''.join(texts) + _dn, 'images': _imgs},
+         'underlay': {'paths': UP, 'texts': UT + [{'t': t_, 'x': x_, 'y': y_, 'z': FS, 'c': '#222222', 'b': 1} for (x_, y_, t_) in D.get('DARK_NOTES', [])], 'images': _imgs},
          'elec': _tel, 'notes': [{'t': t_, 'x': x_, 'y': y_, 'why': w_, 'c': c_} for (t_, x_, y_, w_, c_) in NOTES], 'extraQ': D['EXTRA_Q']}
 json.dump(trace, open(OUT.replace('.svg', '_trace.json'), 'w'), ensure_ascii=False)
 print('trace json KB', os.path.getsize(OUT.replace('.svg', '_trace.json')) // 1024)

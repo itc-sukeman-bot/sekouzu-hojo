@@ -184,23 +184,53 @@ for (const [name, M, W] of [['1階', IIJIMA156_1F, 7493], ['2階', IIJIMA156_2F,
 console.log(`${pass} passed, ${fail} failed (with iijima156)`);
 if (fail) process.exit(1);
 
-// 12. 元図トレース（kind: 'trace'）：26-156 の電気を動かす・足す・消す
-import { applyT, checksT, choicesT, type TraceModel } from '../lib/sz/trace';
+// 12. 元図トレース（kind: 'trace'）：26-156 の電気を動かす・足す・消す（器具は変わらない id で指す）
+import { applyT, checksT, choicesT, currentT, planValueT, validateTrace, type TraceModel } from '../lib/sz/trace';
+import { engineFor } from '../lib/sz/engine';
 import T1F from '../lib/sz/models/iijima156_1f_trace.json';
 import T2F from '../lib/sz/models/iijima156_2f_trace.json';
 const t1 = T1F as unknown as TraceModel, t2 = T2F as unknown as TraceModel;
 eq('トレース 1階 器具38', t1.elec.length, 38);
 eq('トレース 2階 器具31', t2.elec.length, 31);
 eq('縮尺は 1階・2階とも同じ', [t1.ptPerMm, t2.ptPerMm], [0.05847, 0.05847]);
-const x0 = t1.elec[0].x;
-eq('動かす', applyT(t1, { 't.0.x': x0 + 300 }).elec[0].x, x0 + 300);
-eq('文字を直す', applyT(t1, { 't.5.lab': '2E 下' }).elec[5].lab, '2E 下');
-eq('消す（番号はずらさない）', [applyT(t1, { 't.3.k': '-' }).elec[3].off, applyT(t1, { 't.3.k': '-' }).elec.length], [true, 38]);
-eq('足す', applyT(t1, { 't+.2026': JSON.stringify({ k: 'out', n: 'コンセント（足した）', x: 1000, y: 1000, side: 'S', lab: '2' }) }).elec.length, 39);
+eq('見本の図面は確かめに通る', [validateTrace(t1), validateTrace(t2)], [null, null]);
+eq('器具の id は重ならない', new Set(t1.elec.map((e) => e.id)).size, 38);
+const e0 = t1.elec[0], x0 = e0.x;
+const outId = t1.elec.find((e) => e.k === 'out')!.id;
+eq('動かす', applyT(t1, { [`t.${e0.id}.x`]: x0 + 300 }).elec[0].x, x0 + 300);
+eq('文字を直す', applyT(t1, { [`t.${t1.elec[5].id}.lab`]: '2E 下' }).elec[5].lab, '2E 下');
+eq('消す', [applyT(t1, { [`t.${t1.elec[3].id}.k`]: '-' }).elec[3].off, applyT(t1, { [`t.${t1.elec[3].id}.k`]: '-' }).elec.length], [true, 38]);
+const add = (id: string, n = 'コンセント（足した）') => ({ [`t+.${id}`]: JSON.stringify({ k: 'out', n, x: 1000, y: 1000, side: 'S', lab: '2' }) });
+eq('足す', applyT(t1, add('a1')).elec.length, 39);
 eq('元の図面は変えない', t1.elec[0].x, x0);
-eq('種類の選択肢に削除がある', choicesT('t.0.k')?.some((c) => c.v === '-'), true);
+// 番号でなく id なので、足した行が遅れて届いても（端末の時計ずれ・オフライン）別の器具を動かさない
+const late = applyT(t1, { ...add('zz9', '遅い'), ...add('aa1', '早い'), 't.zz9.x': 2000 });
+eq('足した器具は id で動かす（届く順に左右されない）', [late.elec.find((e) => e.id === 'zz9')!.x, late.elec.find((e) => e.id === 'aa1')!.x], [2000, 1000]);
+eq('足した行が無くなっても、ほかの器具は動かない', applyT(t1, { 't.zz9.x': 2000 }).elec.map((e) => e.x), t1.elec.map((e) => e.x));
+eq('壊れた足す行は無視', applyT(t1, { 't+.b1': '{oops', 't+.b2': JSON.stringify({ k: 'bad', n: 'x', x: 1, y: 1 }), 't+.b3': JSON.stringify({ k: 'out', n: '', x: 1, y: 1 }) }).elec.length, 38);
+eq('名前は空にできない', applyT(t1, { [`t.${e0.id}.n`]: '  ' }).elec[0].n, e0.n);
+eq('位置は数字だけ', applyT(t1, { [`t.${e0.id}.x`]: 'abc' }).elec[0].x, x0);
+eq('決めた項目以外は入らない', (applyT(t1, { [`t.${e0.id}.off`]: 1, [`t.${e0.id}.tx`]: 5 }).elec[0] as unknown as Record<string, unknown>).tx, e0.tx);
+eq('種類は決まった中から', applyT(t1, { [`t.${e0.id}.k`]: 'xyz' }).elec[0].k, e0.k);
+eq('種類を選び直すと消したのが戻る', applyT(t1, { [`t.${outId}.k`]: 'out' }).elec.find((e) => e.id === outId)!.off, undefined);
+eq('足した器具の図面どおりの値は足したときの値', planValueT(t1, 't.aa1.x', add('aa1')), 1000);
+eq('いまの値：消した器具は「-」', currentT(applyT(t1, { [`t.${outId}.k`]: '-' }), `t.${outId}.k`), '-');
+const eng = engineFor(t1); const st = eng.state(add('aa1'));
+eq('エンジン：足した器具の名前・図面どおり', [eng.label('t.aa1.x').startsWith('コンセント（足した）'), eng.plan('t.aa1.x')], [true, 1000]);
+eq('エンジン：文字で入れる path', [eng.isText?.('t.e01.lab'), eng.isText?.('t.e01.x')], [true, false]);
+eq('一覧に消した器具が出る', eng.rows(eng.state({ [`t.${outId}.k`]: '-' })).some((g) => g.paths.includes(`t.${outId}.k`)), true);
+void st;
+eq('種類の選択肢に削除がある', choicesT(`t.${e0.id}.k`)?.some((c) => c.v === '-'), true);
 eq('判定：数（コンセント10）', checksT(t1).find((a) => a.t === 'コンセントの数')?.val, '10');
-eq('判定：消すと数が減る', checksT(applyT(t1, { 't.5.k': '-' })).find((a) => a.t === 'コンセントの数')?.val, '9');
+eq('判定：消すと数が減る', checksT(applyT(t1, { [`t.${outId}.k`]: '-' })).find((a) => a.t === 'コンセントの数')?.val, '9');
 eq('判定：連数・3路は推定として要確認', checksT(t1).filter((a) => a.t.endsWith('連数・3路は推定')).length > 0, true);
+// 確かめ（貼り付け・読み込み）：スクリプトや外の画像は通さない
+const bad = (f: (m: TraceModel) => void) => { const m = JSON.parse(JSON.stringify(t1)) as TraceModel; f(m); return validateTrace(m); };
+eq('確かめ：SVG の文字列は通さない（古い形）', bad((m) => { (m.underlay as unknown as { svg: string }).svg = '<script>alert(1)</script>'; (m.underlay as unknown as { paths?: unknown }).paths = undefined; }) != null, true);
+eq('確かめ：線に変な文字', bad((m) => { m.underlay.paths[0].d = 'M0 0"/><script>'; }) != null, true);
+eq('確かめ：色に url()', bad((m) => { m.underlay.paths[0].f = 'url(javascript:x)'; }) != null, true);
+eq('確かめ：画像は PNG の data だけ', [bad((m) => { m.underlay.images[0].href = 'https://evil.example/x.png'; }) != null, bad((m) => { m.underlay.images[0].href = 'data:image/svg+xml;base64,PHN2Zz4='; }) != null], [true, true]);
+eq('確かめ：id が重なる', bad((m) => { m.elec[1].id = m.elec[0].id; }) != null, true);
+eq('確かめ：縮尺が0', bad((m) => { m.ptPerMm = 0; }) != null, true);
 console.log(`${pass} passed, ${fail} failed (with trace)`);
 if (fail) process.exit(1);

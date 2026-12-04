@@ -34,11 +34,12 @@ interface Props {
   onBack: () => void;
 }
 
-interface Pending { drawingId: string; path: string; view: string; elev_key: string | null; plan: number | string | null; value: number | string | null; at: string }
+interface Pending { drawingId: string; path: string; view: string; elev_key: string | null; plan: number | string | null; value: number | string | null; at: string; note?: string }
 const QKEY = 'sz-pending';
 const loadQ = (): Pending[] => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; } };
 const saveQ = (q: Pending[]) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* 預けられなくても画面は動かす */ } };
 const LKEY = 'sz-layers';
+const BATCH = 'batch:';
 
 export default function DrawingApp({ store, siteId, drawingId, base, title, readOnly, onBack }: Props) {
   const [rows, setRows] = useState<MeasRow[]>([]);
@@ -87,7 +88,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     if (!mine.length) return;
     const left: Pending[] = q.filter((p) => p.drawingId !== drawingId);
     for (const p of mine) {
-      try { await store.addMeasurement(drawingId, { path: p.path, view: p.view, elev_key: p.elev_key, plan: p.plan, value: p.value }); }
+      try { await store.addMeasurement(drawingId, { path: p.path, view: p.view, elev_key: p.elev_key, plan: p.plan, value: p.value, note: p.note }); }
       catch { left.push(p); }
     }
     saveQ(left);
@@ -107,7 +108,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     ...pending.map((p, i) => ({
       id: `pending-${i}`, path: p.path, view: p.view, elev_key: p.elev_key, plan_value: null,
       measured_value: typeof p.value === 'number' ? p.value : null, measured_text: typeof p.value === 'string' ? p.value : null,
-      measured_by_email: null, measured_at: p.at, undone_at: null, note: '',
+      measured_by_email: null, measured_at: p.at, undone_at: null, note: p.note ?? '',
     })),
   ], [rows, pending]);
   const ov = useMemo(() => overridesFrom(allRows), [allRows]);
@@ -126,6 +127,8 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const elevs = useMemo(() => (st.v2 ? elevListB(st.v2.S) : ELEVS), [st]);
   // 図面に無い面が選ばれていたら最初の面へ（URL で指定した面は残す）
   useEffect(() => { setElev((cur) => (elevs.some((x) => x.key === cur) ? cur : elevs[0].key)); }, [elevs]);
+  // この図面に無いタブ（元図トレースの展開図、内寸計画）が URL で選ばれていたら平面へ
+  useEffect(() => { if ((tab === 'elev' && st.v3) || (tab === 'naisun' && !st.v2)) setTab('plan'); }, [tab, st]);
   const changed = useMemo(() => new Set(Object.keys(ov).filter((p) => normElecB(p, eng.plan(p)) !== normElecB(p, ov[p]))), [ov, eng]);
 
   const cnt = (lv: string) => A.filter((a) => a.lv === lv).length;
@@ -140,14 +143,19 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     for (const x of steps) await put(x.path, x.to);
   };
 
-  /** つまんで動かした結果をまとめて保存（読み直しは最後に1回） */
-  const putMany = async (ov2: Record<string, Val>) => {
+  /** つまんで動かした結果をまとめて保存（読み直しは最後に1回）。2件以上は同じ「まとめ」の印を付け、元に戻すで一緒に戻す。
+   *  値が null の行は「図面どおりに戻す」 */
+  const putMany = async (ov2: Record<string, Val | null>) => {
     const items = Object.entries(ov2).filter(([p, v]) => String(currentOf(p)) !== String(v));
+    if (!items.length) { setPreview(null); return; }
+    const note = items.length > 1 ? `${BATCH}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` : '';
+    const done = new Set<string>();
     try {
-      for (const [path, value] of items) await store.addMeasurement(drawingId, { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value });
+      for (const [path, value] of items) { await store.addMeasurement(drawingId, { path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, note }); done.add(path); }
       await reload();
     } catch {
-      const q = [...loadQ(), ...items.map(([path, value]) => ({ drawingId, path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, at: new Date().toISOString() }))];
+      // 送れなかった分だけ預ける（送れた分を二重に送らない）
+      const q = [...loadQ(), ...items.filter(([path]) => !done.has(path)).map(([path, value]) => ({ drawingId, path, view: viewOf(), elev_key: tab === 'elev' ? elev : null, plan: eng.plan(path), value, at: new Date().toISOString(), note }))];
       saveQ(q);
       setPending(q.filter((x) => x.drawingId === drawingId));
     } finally {
@@ -185,16 +193,20 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   /** いちばん新しい実測を取り消す（預け中なら預け中から消す） */
   const undo = async () => {
     if (pending.length) {
-      const q = loadQ();
+      let q = loadQ();
       const idx = q.map((x) => x.drawingId).lastIndexOf(drawingId);
-      if (idx >= 0) q.splice(idx, 1);
+      const bn = idx >= 0 ? q[idx].note : '';
+      if (bn?.startsWith(BATCH)) q = q.filter((x) => !(x.drawingId === drawingId && x.note === bn));
+      else if (idx >= 0) q.splice(idx, 1);
       saveQ(q);
       setPending(q.filter((x) => x.drawingId === drawingId));
       return;
     }
     const last = [...rows].filter((r) => !r.undone_at).sort((a, b) => (a.measured_at < b.measured_at ? 1 : -1))[0];
     if (!last) return;
-    try { await store.undoMeasurement(last.id); await reload(); }
+    // まとめて保存した行（つまんで動かした x・y など）は一緒に戻す
+    const group = last.note?.startsWith(BATCH) ? rows.filter((r) => !r.undone_at && r.note === last.note) : [last];
+    try { for (const r of group) await store.undoMeasurement(r.id); await reload(); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
 
@@ -206,7 +218,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   const listRows = eng.rows(st);
 
   return (
-    <div className="app">
+    <div className={'app' + (st.v3 ? ' wide' : '')}>
       <header className="bar">
         <button className="back" onClick={onBack} aria-label="現場の一覧へ">‹</button>
         <div className="ttl"><b>{title}</b><span className="hint">施工図補助{readOnly ? '（閲覧のみ）' : ''}</span></div>
@@ -239,19 +251,6 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         ))}
       </nav>
 
-      {tab === 'plan' && st.v3 && !readOnly ? (
-        <div className={'editbar' + (editMode ? ' on' : '')}>
-          <button className="mini" aria-pressed={editMode} onClick={() => { setEditMode((v) => !v); setPreview(null); }}>{editMode ? '✓ 編集モード' : '✎ 編集モード'}</button>
-          {editMode ? (
-            <>
-              <span className="seg" role="group" aria-label="吸着の刻み">
-                {[1, 10, 50].map((n) => <button key={n} aria-pressed={step === n} onClick={() => setStep(n)}>{n}mm</button>)}
-              </span>
-              <span className="hint">電気の記号をつまんで動かす・離すと保存（元に戻すで戻せる）。ちょんと押すと文字・名前・種類を直す／複製／削除。上の「足す」で器具を置く。壁・建具・寸法は元図の下敷きなので動かない</span>
-            </>
-          ) : <span className="hint">元図を下敷きに、電気の器具を図の上で動かして直せます</span>}
-        </div>
-      ) : null}
       {(tab === 'plan' || tab === 'elev') && st.v2 && !readOnly ? (
         <div className={'editbar' + (editMode ? ' on' : '')}>
           <button className="mini" aria-pressed={editMode} onClick={() => { setEditMode((v) => !v); setPreview(null); }}>{editMode ? '✓ 編集モード' : '✎ 編集モード'}</button>
@@ -282,7 +281,21 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         {tab === 'plan' ? (
           <>
             {st.v1 ? <PlanView S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
-            {view3 ? <PlanTrace S={view3} A={A} changed={preview ? new Set([...changed, ...Object.keys(preview)]) : changed} onEdit={setEdit} drag={editMode && !readOnly ? { step, out: dragOut } : undefined} /> : null}
+            {view3 ? <PlanTrace S={view3} A={A} changed={preview ? new Set([...changed, ...Object.keys(preview)]) : changed} onEdit={setEdit} editing={edit}
+              drag={editMode && !readOnly ? { step, out: dragOut } : undefined}
+              tools={!readOnly ? (
+                <>
+                  <button className="mini tool" aria-pressed={editMode} onClick={() => { setEditMode((v) => !v); setPreview(null); }}>{editMode ? '✓ 編集モード' : '✎ 編集モード'}</button>
+                  {editMode ? (
+                    <span className="seg" role="group" aria-label="吸着の刻み">
+                      {[1, 10, 50].map((n) => <button key={n} aria-pressed={step === n} onClick={() => setStep(n)}>{n}mm</button>)}
+                    </span>
+                  ) : null}
+                  <span className="hint one" title={editMode ? '電気の記号をつまんで動かす・離すと保存（元に戻すで戻せる）。ちょんと押すと文字・名前・種類を直す／複製／削除。「足す」で器具を置く。壁・建具・寸法は元図の下敷きなので動かない' : '元図を下敷きに、電気の器具を図の上で動かして直せます'}>
+                    {editMode ? 'つまんで動かす・押すと直す' : '元図を下敷きに、電気の器具を動かして直せます'}
+                  </span>
+                </>
+              ) : null} /> : null}
             {view3 ? (
               <>
                 <h3 className="sh">起こし方</h3>
@@ -369,7 +382,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       {edit ? (
         <EditSheet path={edit} label={eng.label(edit)} options={eng.choices(st, edit)}
           current={eng.show(st, edit, currentOf(edit))} currentRaw={currentOf(edit)} plan={eng.show(st, edit, eng.plan(edit))}
-          changed={changed.has(edit)} readOnly={readOnly} text={/^t\.\d+\.(lab|n|g)$/.test(edit)}
+          changed={changed.has(edit)} readOnly={readOnly} text={eng.isText?.(edit) ?? false}
           onSave={(v) => void put(edit, v)} onReset={() => void put(edit, null)} onClose={() => setEdit(null)} />
       ) : null}
     </div>
