@@ -131,12 +131,13 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
     const a = el.getBoundingClientRect(), r = sv.getBoundingClientRect();
     return { ox: r.left - a.left + el.scrollLeft, oy: r.top - a.top + el.scrollTop };
   };
-  const onScroll = () => {
+  const capture = () => {
     const el = box.current, sv = svgRef.current;
-    if (!el || !sv || performance.now() < quietUntil.current) return;
+    if (!el || !sv) return;
     const { ox, oy } = svgOrigin(el, sv);
     focal.current = { x: V.x + (el.scrollLeft + el.clientWidth / 2 - ox) / sc, y: V.y + (el.scrollTop + el.clientHeight / 2 - oy) / sc };
   };
+  const onScroll = () => { if (performance.now() >= quietUntil.current) capture(); };
   useLayoutEffect(() => {
     const el = box.current, sv = svgRef.current, f = focal.current;
     if (!el || !sv || !f) return;
@@ -218,7 +219,7 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
       <div className="trbar">
         {tools}
         <span className="zoom" role="group" aria-label="拡大">
-          {ZOOMS.map((z) => <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z === 1 ? '全体' : `×${z}`}</button>)}
+          {ZOOMS.map((z) => <button key={z} aria-pressed={zoom === z} onClick={() => { if (!focal.current) capture(); setZoom(z); }}>{z === 1 ? '全体' : `×${z}`}</button>)}
         </span>
       </div>
       <div className={'trgrid' + (drag ? ' on' : '')}>
