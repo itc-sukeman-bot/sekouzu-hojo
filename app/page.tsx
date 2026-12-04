@@ -3,13 +3,17 @@
  * 入口。ログイン → 現場の一覧（工程表の gk_sites）→ 図面 → 本体。
  * 場所は URL の ?site=&d= に持つ（再読み込み・共有しても同じ画面に戻れる）。
  * ?demo を付けると Supabase 無しで見本（ピクセル新宿405）を触れる。保存はされない。
+ * ?demo=win（ウィン青山339）、?demo=iijima1・iijima2（26-156 栄区飯島町 1階・2階。元図トレース）も開ける。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { createClient, hasSupabaseConfig } from '../lib/supabase';
 import { PIXEL405, type Model } from '../lib/sz/model';
 import { WIN339 } from '../lib/sz/models/win339';
-import { isBands, type AnyModel } from '../lib/sz/engine';
+import type { TraceModel } from '../lib/sz/trace';
+import IIJIMA_1F from '../lib/sz/models/iijima156_1f_trace.json';
+import IIJIMA_2F from '../lib/sz/models/iijima156_2f_trace.json';
+import { isBands, isTrace, type AnyModel } from '../lib/sz/engine';
 import { demoStore, supabaseStore, type DrawingRow, type SiteRow, type Store } from '../lib/sz/store';
 import DrawingApp from '../components/DrawingApp';
 import LoginPage from '../components/LoginPage';
@@ -29,7 +33,7 @@ const writeLoc = (l: Loc) => {
 export default function Page() {
   const [demo, setDemo] = useState<string | null | undefined>(undefined);
   useEffect(() => { const sp = new URLSearchParams(window.location.search); setDemo(sp.has('demo') ? (sp.get('demo') || '405') : null); }, []);
-  const demoS = useMemo(() => (demo === 'win' ? demoStore(WIN339) : demoStore(PIXEL405)), [demo]);
+  const demoS = useMemo(() => demoStore(demo === 'win' ? WIN339 : demo === 'iijima1' ? (IIJIMA_1F as unknown as TraceModel) : demo === 'iijima2' ? (IIJIMA_2F as unknown as TraceModel) : PIXEL405), [demo]);
   if (demo === undefined) return null;
   if (demo) return <Shell store={demoS} me="見本" onSignOut={null} />;
   return <Authed />;
@@ -131,6 +135,11 @@ function SitePage({ store, siteId, onOpen, onBack }: { store: Store; siteId: str
     try {
       const j = JSON.parse(paste);
       const model: AnyModel = j.model ?? j.state ?? j;
+      if (isTrace(model)) {
+        if (!model.underlay?.svg || !Array.isArray(model.elec)) throw new Error('underlay と elec が入っていません');
+        void create(model, model.project || '図面');
+        return;
+      }
       if (isBands(model)) {
         if (!model.bands?.length || !model.h) throw new Error('bands と h が入っていません');
         void create(model, model.project || '図面');
@@ -192,7 +201,7 @@ function DrawingLoader({ store, siteId, drawingId, onBack }: { store: Store; sit
   if (!d) return <div className="notice"><div className="noticebox">読み込み中…</div></div>;
   // 古い図面データに無い項目は見本の値で補う（model_version を上げるまでのつなぎ）
   const dm = d.model as AnyModel;
-  const base: AnyModel = isBands(dm) ? dm
+  const base: AnyModel = isBands(dm) || isTrace(dm) ? dm
     : { ...PIXEL405, ...dm, h: { ...PIXEL405.h, ...dm.h }, walls: { ...PIXEL405.walls, ...dm.walls }, floors: { ...PIXEL405.floors, ...(dm.floors ?? {}) } };
   return <DrawingApp store={store} siteId={siteId} drawingId={drawingId} base={base} title={d.title} readOnly={!canEdit} onBack={onBack} />;
 }
