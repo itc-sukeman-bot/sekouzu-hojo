@@ -183,3 +183,24 @@ for (const [name, M, W] of [['1階', IIJIMA156_1F, 7493], ['2階', IIJIMA156_2F,
 }
 console.log(`${pass} passed, ${fail} failed (with iijima156)`);
 if (fail) process.exit(1);
+
+// 12. 元図トレース（kind: 'trace'）：26-156 の電気を動かす・足す・消す
+import { applyT, checksT, choicesT, type TraceModel } from '../lib/sz/trace';
+import T1F from '../lib/sz/models/iijima156_1f_trace.json';
+import T2F from '../lib/sz/models/iijima156_2f_trace.json';
+const t1 = T1F as unknown as TraceModel, t2 = T2F as unknown as TraceModel;
+eq('トレース 1階 器具38', t1.elec.length, 38);
+eq('トレース 2階 器具31', t2.elec.length, 31);
+eq('縮尺は 1階・2階とも同じ', [t1.ptPerMm, t2.ptPerMm], [0.05847, 0.05847]);
+const x0 = t1.elec[0].x;
+eq('動かす', applyT(t1, { 't.0.x': x0 + 300 }).elec[0].x, x0 + 300);
+eq('文字を直す', applyT(t1, { 't.5.lab': '2E 下' }).elec[5].lab, '2E 下');
+eq('消す（番号はずらさない）', [applyT(t1, { 't.3.k': '-' }).elec[3].off, applyT(t1, { 't.3.k': '-' }).elec.length], [true, 38]);
+eq('足す', applyT(t1, { 't+.2026': JSON.stringify({ k: 'out', n: 'コンセント（足した）', x: 1000, y: 1000, side: 'S', lab: '2' }) }).elec.length, 39);
+eq('元の図面は変えない', t1.elec[0].x, x0);
+eq('種類の選択肢に削除がある', choicesT('t.0.k')?.some((c) => c.v === '-'), true);
+eq('判定：数（コンセント10）', checksT(t1).find((a) => a.t === 'コンセントの数')?.val, '10');
+eq('判定：消すと数が減る', checksT(applyT(t1, { 't.5.k': '-' })).find((a) => a.t === 'コンセントの数')?.val, '9');
+eq('判定：連数・3路は推定として要確認', checksT(t1).filter((a) => a.t.endsWith('連数・3路は推定')).length > 0, true);
+console.log(`${pass} passed, ${fail} failed (with trace)`);
+if (fail) process.exit(1);

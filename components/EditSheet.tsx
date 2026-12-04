@@ -11,19 +11,21 @@ interface Props {
   plan: string;
   changed: boolean;
   readOnly: boolean;
+  /** 文字で入れる（図の文字・名前など） */
+  text?: boolean;
   onSave: (v: number | string) => void;
   onReset: () => void;
   onClose: () => void;
 }
 
-export default function EditSheet({ path, label, options: opts, current, currentRaw, plan, changed, readOnly, onSave, onReset, onClose }: Props) {
+export default function EditSheet({ path, label, options: opts, current, currentRaw, plan, changed, readOnly, text, onSave, onReset, onClose }: Props) {
   const [val, setVal] = useState(currentRaw == null ? '' : String(currentRaw));
   const [err, setErr] = useState('');
   const inp = useRef<HTMLInputElement>(null);
   useEffect(() => { setVal(currentRaw == null ? '' : String(currentRaw)); setErr(''); inp.current?.focus(); }, [path, currentRaw]);
 
   const ok = () => {
-    if (opts) { onSave(val); return; }
+    if (opts || text) { onSave(val.trim()); return; }
     const n = Number(val.replace(/[,，]/g, ''));
     if (val.trim() === '' || !Number.isFinite(n)) { setErr('数字を入れてください'); return; }
     if (n < 0 || n > 20000) { setErr('0〜20000mmの範囲で入れてください'); return; }
@@ -48,6 +50,10 @@ export default function EditSheet({ path, label, options: opts, current, current
             <select value={val} onChange={(e) => setVal(e.target.value)} aria-label="値">
               {opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
+          ) : text ? (
+            <input ref={inp} className="big" value={val} aria-label="文字"
+              onChange={(e) => { setVal(e.target.value); setErr(''); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') ok(); }} />
           ) : (
             <input ref={inp} className="big num" inputMode="decimal" value={val} aria-label="実測（mm）"
               onChange={(e) => { setVal(e.target.value); setErr(''); }}

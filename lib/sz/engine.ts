@@ -7,13 +7,16 @@
 import { applyOverrides, pathLabel, planValue, type Model, type Overrides } from './model';
 import { checks, fmt, resolve, type Check, type Resolved } from './checks';
 import { applyB, checksB, choicesB, listRowsB, pathLabelB, planValueB, showElecB, type BandsModel } from './grid';
+import { applyT, checksT, choicesT, isTrace, pathLabelT, planValueT, rowsT, showT, type TraceModel } from './trace';
 
-export type AnyModel = Model | BandsModel;
+export type AnyModel = Model | BandsModel | TraceModel;
+export { isTrace };
 export const isBands = (m: AnyModel): m is BandsModel => (m as BandsModel).kind === 'bands';
 
 export interface State {
   v1?: { S: Model; R: Resolved };
   v2?: { S: BandsModel };
+  v3?: { S: TraceModel };
   A: Check[];
 }
 
@@ -30,6 +33,17 @@ export interface Engine {
 const showV = (v: number | string | null) => (v == null ? '未' : typeof v === 'number' ? fmt(v) : v);
 
 export function engineFor(base: AnyModel): Engine {
+  if (isTrace(base)) {
+    return {
+      state(ov) { const S = applyT(base, ov); return { v3: { S }, A: checksT(S) }; },
+      plan: (p) => planValueT(base, p),
+      label: (p) => pathLabelT(base, p),
+      current: (st, p) => planValueT(st.v3!.S, p),
+      rows: (st) => rowsT(st.v3!.S),
+      choices: (_st, p) => choicesT(p),
+      show: (st, p, v) => showT(st.v3!.S, p, v),
+    };
+  }
   if (isBands(base)) {
     return {
       state(ov) { const S = applyB(base, ov); return { v2: { S }, A: checksB(S) }; },

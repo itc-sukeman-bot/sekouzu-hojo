@@ -18,6 +18,8 @@ import ElevBands, { elevListB } from './ElevBands';
 import EditSheet from './EditSheet';
 import MeetingPanel from './MeetingPanel';
 import PlanLines from './PlanLines';
+import PlanTrace from './PlanTrace';
+import { applyT } from '../lib/sz/trace';
 import { DoorTable, ElecTable, FinishTable, TitleBlock } from './SheetInfo';
 
 type Tab = 'plan' | 'elev' | 'naisun' | 'list' | 'meet';
@@ -119,6 +121,8 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
     const S = applyB(st.v2.S, preview);
     return { S, A: checksB(S) };
   }, [st, A, preview]);
+  // 元図トレース：動かしている間だけ重ねる
+  const view3 = useMemo(() => (st.v3 ? (preview ? applyT(st.v3.S, preview) : st.v3.S) : null), [st, preview]);
   const elevs = useMemo(() => (st.v2 ? elevListB(st.v2.S) : ELEVS), [st]);
   // 図面に無い面が選ばれていたら最初の面へ（URL で指定した面は残す）
   useEffect(() => { setElev((cur) => (elevs.some((x) => x.key === cur) ? cur : elevs[0].key)); }, [elevs]);
@@ -230,11 +234,24 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       {err ? <div className="errbar">{err}</div> : null}
 
       <nav className="tabs" role="tablist">
-        {([['plan', '平面'], ['elev', '展開図'], ...(st.v2 ? [['naisun', '内寸計画']] : []), ['list', '一覧'], ['meet', '打合せ']] as [Tab, string][]).map(([t, l]) => (
+        {([['plan', '平面'], ...(st.v3 ? [] : [['elev', '展開図']]), ...(st.v2 ? [['naisun', '内寸計画']] : []), ['list', '一覧'], ['meet', '打合せ']] as [Tab, string][]).map(([t, l]) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{l}</button>
         ))}
       </nav>
 
+      {tab === 'plan' && st.v3 && !readOnly ? (
+        <div className={'editbar' + (editMode ? ' on' : '')}>
+          <button className="mini" aria-pressed={editMode} onClick={() => { setEditMode((v) => !v); setPreview(null); }}>{editMode ? '✓ 編集モード' : '✎ 編集モード'}</button>
+          {editMode ? (
+            <>
+              <span className="seg" role="group" aria-label="吸着の刻み">
+                {[1, 10, 50].map((n) => <button key={n} aria-pressed={step === n} onClick={() => setStep(n)}>{n}mm</button>)}
+              </span>
+              <span className="hint">電気の記号をつまんで動かす・離すと保存（元に戻すで戻せる）。ちょんと押すと文字・名前・種類を直す／複製／削除。上の「足す」で器具を置く。壁・建具・寸法は元図の下敷きなので動かない</span>
+            </>
+          ) : <span className="hint">元図を下敷きに、電気の器具を図の上で動かして直せます</span>}
+        </div>
+      ) : null}
       {(tab === 'plan' || tab === 'elev') && st.v2 && !readOnly ? (
         <div className={'editbar' + (editMode ? ' on' : '')}>
           <button className="mini" aria-pressed={editMode} onClick={() => { setEditMode((v) => !v); setPreview(null); }}>{editMode ? '✓ 編集モード' : '✎ 編集モード'}</button>
@@ -251,7 +268,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
           ) : <span className="hint">線や器具を図の上で動かして直せます</span>}
         </div>
       ) : null}
-      {tab === 'plan' || tab === 'elev' ? (
+      {(tab === 'plan' || tab === 'elev') && !st.v3 ? (
         <div className="layers" aria-label="レイヤー">
           {LAYERS.map((l) => (
             <button key={l.id} className={'lay' + (visible.has(l.id) ? ' on' : '')} onClick={() => toggle(l.id)} aria-pressed={visible.has(l.id)}>
@@ -265,6 +282,14 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
         {tab === 'plan' ? (
           <>
             {st.v1 ? <PlanView S={st.v1.S} R={st.v1.R} A={A} changed={changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} /> : null}
+            {view3 ? <PlanTrace S={view3} A={A} changed={preview ? new Set([...changed, ...Object.keys(preview)]) : changed} onEdit={setEdit} drag={editMode && !readOnly ? { step, out: dragOut } : undefined} /> : null}
+            {view3 ? (
+              <>
+                <h3 className="sh">起こし方</h3>
+                <ul className="plain">{view3.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
+                <p className="hint">起こした図面：{view3.source}</p>
+              </>
+            ) : null}
             {view2 ? <PlanBands S={view2.S} A={view2.A} changed={preview ? new Set([...changed, ...Object.keys(preview)]) : changed} visible={visible} onEdit={setEdit} onElev={(k) => { setElev(k); setTab('elev'); }} drag={drag} /> : null}
             {st.v2 ? (
               <>
@@ -274,7 +299,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
                 {st.v2.S.elec?.length ? <><h3 className="sh">電気 器具表</h3><ElecTable S={st.v2.S} /></> : null}
               </>
             ) : null}
-            <p className="hint">寸法の数字・壁をタップすると実測を入れられます。記号の丸をタップするとその面の展開図へ。橙＝実測で変えた所、赤＝NG、※仮＝図面から読めず仮に置いた値。</p>
+            {!st.v3 ? <p className="hint">寸法の数字・壁をタップすると実測を入れられます。記号の丸をタップするとその面の展開図へ。橙＝実測で変えた所、赤＝NG、※仮＝図面から読めず仮に置いた値。</p> : null}
           </>
         ) : null}
         {tab === 'elev' ? (
@@ -313,8 +338,8 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
                 </table>
               </div>
             ))}
-            <h3>壁の構成</h3>
-            <table><tbody>{Object.entries((st.v1?.S ?? st.v2!.S).walls).map(([k, w]) => <tr key={k}><td>{k}</td><td>{w.n}</td><td className="r num">{w.t}</td></tr>)}</tbody></table>
+            {!st.v3 ? <h3>壁の構成</h3> : null}
+            {!st.v3 ? <table><tbody>{Object.entries((st.v1?.S ?? st.v2!.S).walls).map(([k, w]) => <tr key={k}><td>{k}</td><td>{w.n}</td><td className="r num">{w.t}</td></tr>)}</tbody></table> : null}
             {st.v2 ? (
               <>
                 <h3>建具表</h3><DoorTable S={st.v2.S} />
@@ -344,7 +369,7 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
       {edit ? (
         <EditSheet path={edit} label={eng.label(edit)} options={eng.choices(st, edit)}
           current={eng.show(st, edit, currentOf(edit))} currentRaw={currentOf(edit)} plan={eng.show(st, edit, eng.plan(edit))}
-          changed={changed.has(edit)} readOnly={readOnly}
+          changed={changed.has(edit)} readOnly={readOnly} text={/^t\.\d+\.(lab|n|g)$/.test(edit)}
           onSave={(v) => void put(edit, v)} onReset={() => void put(edit, null)} onClose={() => setEdit(null)} />
       ) : null}
     </div>

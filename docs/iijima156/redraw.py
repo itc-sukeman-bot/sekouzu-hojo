@@ -75,7 +75,7 @@ NOTES = D['NOTES']
 DIRV = {'N': (0, -1), 'S': (0, 1), 'W': (-1, 0), 'E': (1, 0)}
 R = 5.6        # 記号の半径（pt）。A3 に縮めて直径およそ3mm
 FS = 7.4       # 記号の横の文字
-MM = 0.0601    # pt / mm（3,640mm＝218.8pt）
+MM = 0.05847   # pt / mm（外壁の外々と全体寸法から。1階・2階とも同じ）
 RED = '#d6336c'
 
 def snap(x, y, side):
@@ -322,6 +322,43 @@ if moved:
 if unsnapped:
     y = line('壁に寄せられなかった器具：' + '、'.join(unsnapped), y + 12, fs=7, fill='#c00', x=LX)
 print('legend bottom y', round(y))
+import json
+# アプリ用：元図トレース（kind: 'trace'）の図面データを JSON で出す
+import io
+def _crop_png(path):
+    im = _Im.open(path); bb = im.getbbox()
+    if not bb: return None
+    c = im.crop(bb); buf = io.BytesIO(); c.save(buf, 'PNG', optimize=True)
+    return {'href': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode(), 'x': round(bb[0] / 3, 2), 'y': round(bb[1] / 3, 2), 'w': round((bb[2] - bb[0]) / 3, 2), 'h': round((bb[3] - bb[1]) / 3, 2)}
+_imgs = []
+for _pth, _ly in ((WIRES, 'wires'), (_dark_png, 'dark')):
+    _c = _crop_png(_pth)
+    if _c: _c['layer'] = _ly; _imgs.append(_c)
+_dn = ''.join(f'<text x="{x_}" y="{y_}" font-size="{FS}" fill="#222" font-weight="700">{html.escape(t_)}</text>' for (x_, y_, t_) in D.get('DARK_NOTES', []))
+_lab = {id(e): bx for (bx, txt, e) in labels}
+# 見せる範囲：元図の線（方眼を除く）と電気・手書きの外接矩形＋余白（ページの余白や左下の面積の文字は外す）
+_bx = [d['rect'] for d in p.get_drawings() if not ((d.get('fill') and round(d['fill'][0], 2) == 0.91 and d['rect'].width < 3) or (d.get('color') and round(d['color'][0], 2) == 0.91 and max(d['rect'].width, d['rect'].height) > 500))]
+_xs = [r.x0 for r in _bx] + [r.x1 for r in _bx] + [i['x'] for i in _imgs] + [i['x'] + i['w'] for i in _imgs]
+_ys = [r.y0 for r in _bx] + [r.y1 for r in _bx] + [i['y'] for i in _imgs] + [i['y'] + i['h'] for i in _imgs]
+_view = {'x': round(min(_xs) - 12), 'y': round(min(_ys) - 12), 'w': round(max(_xs) - min(_xs) + 24), 'h': round(max(_ys) - min(_ys) + 24)}
+print('view', _view)
+def _r(v): return round(v / MM)
+_tel = []
+for e in E:
+    t = {k_: e[k_] for k_ in ('k', 'n', 'side', 'g', 'cnt', 'way', 'lab', 'q', 'u') if e.get(k_) not in (None, '')}
+    if e.get('nog'): t.pop('g', None)
+    t.update(x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
+    if e.get('y2') is not None: t['y2'] = _r(e['y2'])
+    bx = _lab.get(id(e))
+    if bx: t.update(lx=_r(bx[0] - e['cx']), ly=_r(bx[1] + FS - 1.2 - e['cy']))
+    _tel.append(t)
+trace = {'kind': 'trace', 'project': D['TITLE'].split('（')[0].replace('　', ' '), 'source': D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した下敷き',
+         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', '連数・3路は元図に書いていない。推定', '器具の高さは元図に無い'] + D['EXTRA_Q'],
+         'page': {'w': round(W), 'h': round(H)}, 'ptPerMm': MM, 'view': _view,
+         'underlay': {'svg': ''.join(svg) + ''.join(texts) + _dn, 'images': _imgs},
+         'elec': _tel, 'notes': [{'t': t_, 'x': x_, 'y': y_, 'why': w_, 'c': c_} for (t_, x_, y_, w_, c_) in NOTES], 'extraQ': D['EXTRA_Q']}
+json.dump(trace, open(OUT.replace('.svg', '_trace.json'), 'w'), ensure_ascii=False)
+print('trace json KB', os.path.getsize(OUT.replace('.svg', '_trace.json')) // 1024)
 # アプリ用：器具の一覧（本当の位置・記号の位置・文字）を JSON で出す
 import json
 lab_of = {id(e): (bx, txt) for (bx, txt, e) in labels}
