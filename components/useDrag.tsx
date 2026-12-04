@@ -23,7 +23,7 @@ export interface DragSpec {
   snapX?: { d: number; name: string }[];
   snapY?: { d: number; name: string }[];
 }
-export interface DragOut { onPreview: (ov: Record<string, Val> | null) => void; onCommit: (ov: Record<string, Val>) => void; onTap: (path: string) => void }
+export interface DragOut { onPreview: (ov: Record<string, Val> | null) => void; onCommit: (ov: Record<string, Val | null>) => void; onTap: (path: string) => void }
 
 export function useDrag(scale: number | (() => number), step: number, out: DragOut, yUp = false) {
   const cur = useRef<{ spec: DragSpec; x0: number; y0: number; axis: 'x' | 'y' | 'xy' | null; last: Val[] | null; moved: boolean } | null>(null);

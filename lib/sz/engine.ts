@@ -7,7 +7,7 @@
 import { applyOverrides, pathLabel, planValue, type Model, type Overrides } from './model';
 import { checks, fmt, resolve, type Check, type Resolved } from './checks';
 import { applyB, checksB, choicesB, listRowsB, pathLabelB, planValueB, showElecB, type BandsModel } from './grid';
-import { applyT, checksT, choicesT, isTrace, pathLabelT, planValueT, rowsT, showT, type TraceModel } from './trace';
+import { applyT, checksT, choicesT, currentT, isTextT, isTrace, pathLabelT, planValueT, rowsT, showT, type TraceModel } from './trace';
 
 export type AnyModel = Model | BandsModel | TraceModel;
 export { isTrace };
@@ -28,17 +28,23 @@ export interface Engine {
   rows(st: State): { group: string; paths: string[] }[];
   choices(st: State, path: string): { v: string; l: string }[] | null;
   show(st: State, path: string, v: number | string | null): string;
+  /** 文字で入れる path か（無ければ数字か選択） */
+  isText?(path: string): boolean;
 }
 
 const showV = (v: number | string | null) => (v == null ? '未' : typeof v === 'number' ? fmt(v) : v);
 
 export function engineFor(base: AnyModel): Engine {
   if (isTrace(base)) {
+    // 足した器具の「図面どおり」は足したときの値。足した行は上書きの中にあるので、最後に作った状態のものを覚えておく
+    let lastOv: Overrides = {};
+    let lastS: TraceModel = base;
     return {
-      state(ov) { const S = applyT(base, ov); return { v3: { S }, A: checksT(S) }; },
-      plan: (p) => planValueT(base, p),
-      label: (p) => pathLabelT(base, p),
-      current: (st, p) => planValueT(st.v3!.S, p),
+      state(ov) { lastOv = ov; const S = applyT(base, ov); lastS = S; return { v3: { S }, A: checksT(S) }; },
+      plan: (p) => planValueT(base, p, lastOv),
+      label: (p) => pathLabelT(lastS, p),
+      current: (st, p) => currentT(st.v3!.S, p),
+      isText: isTextT,
       rows: (st) => rowsT(st.v3!.S),
       choices: (_st, p) => choicesT(p),
       show: (st, p, v) => showT(st.v3!.S, p, v),

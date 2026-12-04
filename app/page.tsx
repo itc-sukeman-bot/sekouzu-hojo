@@ -10,9 +10,7 @@ import type { Session } from '@supabase/supabase-js';
 import { createClient, hasSupabaseConfig } from '../lib/supabase';
 import { PIXEL405, type Model } from '../lib/sz/model';
 import { WIN339 } from '../lib/sz/models/win339';
-import type { TraceModel } from '../lib/sz/trace';
-import IIJIMA_1F from '../lib/sz/models/iijima156_1f_trace.json';
-import IIJIMA_2F from '../lib/sz/models/iijima156_2f_trace.json';
+import { validateTrace, type TraceModel } from '../lib/sz/trace';
 import { isBands, isTrace, type AnyModel } from '../lib/sz/engine';
 import { demoStore, supabaseStore, type DrawingRow, type SiteRow, type Store } from '../lib/sz/store';
 import DrawingApp from '../components/DrawingApp';
@@ -32,9 +30,18 @@ const writeLoc = (l: Loc) => {
 
 export default function Page() {
   const [demo, setDemo] = useState<string | null | undefined>(undefined);
+  const [trace, setTrace] = useState<TraceModel | null>(null);
   useEffect(() => { const sp = new URLSearchParams(window.location.search); setDemo(sp.has('demo') ? (sp.get('demo') || '405') : null); }, []);
-  const demoS = useMemo(() => demoStore(demo === 'win' ? WIN339 : demo === 'iijima1' ? (IIJIMA_1F as unknown as TraceModel) : demo === 'iijima2' ? (IIJIMA_2F as unknown as TraceModel) : PIXEL405), [demo]);
+  // 元図トレースの見本は大きい（1枚 約100KB）ので、開くときだけ読む
+  useEffect(() => {
+    if (demo !== 'iijima1' && demo !== 'iijima2') return;
+    const load = demo === 'iijima1' ? import('../lib/sz/models/iijima156_1f_trace.json') : import('../lib/sz/models/iijima156_2f_trace.json');
+    void load.then((m) => setTrace(m.default as unknown as TraceModel));
+  }, [demo]);
+  const isTr = demo === 'iijima1' || demo === 'iijima2';
+  const demoS = useMemo(() => demoStore(demo === 'win' ? WIN339 : isTr ? (trace ?? PIXEL405) : PIXEL405), [demo, isTr, trace]);
   if (demo === undefined) return null;
+  if (isTr && !trace) return <div className="notice"><div className="noticebox">読み込み中…</div></div>;
   if (demo) return <Shell store={demoS} me="見本" onSignOut={null} />;
   return <Authed />;
 }
@@ -136,7 +143,8 @@ function SitePage({ store, siteId, onOpen, onBack }: { store: Store; siteId: str
       const j = JSON.parse(paste);
       const model: AnyModel = j.model ?? j.state ?? j;
       if (isTrace(model)) {
-        if (!model.underlay?.svg || !Array.isArray(model.elec)) throw new Error('underlay と elec が入っていません');
+        const bad = validateTrace(model);
+        if (bad) throw new Error(bad);
         void create(model, model.project || '図面');
         return;
       }
@@ -201,6 +209,9 @@ function DrawingLoader({ store, siteId, drawingId, onBack }: { store: Store; sit
   if (!d) return <div className="notice"><div className="noticebox">読み込み中…</div></div>;
   // 古い図面データに無い項目は見本の値で補う（model_version を上げるまでのつなぎ）
   const dm = d.model as AnyModel;
+  // 元図トレースは中身を確かめてから描く（DB を直接書き換えられても、変な線・画像は出さない）
+  const bad = isTrace(dm) ? validateTrace(dm) : null;
+  if (bad) return <div className="notice"><div className="noticebox"><p>この図面は開けません：{bad}</p><button className="btn" onClick={onBack}>戻る</button></div></div>;
   const base: AnyModel = isBands(dm) || isTrace(dm) ? dm
     : { ...PIXEL405, ...dm, h: { ...PIXEL405.h, ...dm.h }, walls: { ...PIXEL405.walls, ...dm.walls }, floors: { ...PIXEL405.floors, ...(dm.floors ?? {}) } };
   return <DrawingApp store={store} siteId={siteId} drawingId={drawingId} base={base} title={d.title} readOnly={!canEdit} onBack={onBack} />;

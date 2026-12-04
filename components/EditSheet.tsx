@@ -13,18 +13,22 @@ interface Props {
   readOnly: boolean;
   /** 文字で入れる（図の文字・名前など） */
   text?: boolean;
+  /** 空を受け付けない（器具の名前など） */
+  required?: boolean;
   onSave: (v: number | string) => void;
   onReset: () => void;
   onClose: () => void;
 }
 
-export default function EditSheet({ path, label, options: opts, current, currentRaw, plan, changed, readOnly, text, onSave, onReset, onClose }: Props) {
+export default function EditSheet({ path, label, options: opts, current, currentRaw, plan, changed, readOnly, text, required, onSave, onReset, onClose }: Props) {
   const [val, setVal] = useState(currentRaw == null ? '' : String(currentRaw));
   const [err, setErr] = useState('');
   const inp = useRef<HTMLInputElement>(null);
-  useEffect(() => { setVal(currentRaw == null ? '' : String(currentRaw)); setErr(''); inp.current?.focus(); }, [path, currentRaw]);
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { setVal(currentRaw == null ? '' : String(currentRaw)); setErr(''); (inp.current ?? area.current)?.focus(); }, [path, currentRaw]);
 
   const ok = () => {
+    if (required && !val.trim()) { setErr('名前を入れてください（空にはできません）'); return; }
     if (opts || text) { onSave(val.trim()); return; }
     const n = Number(val.replace(/[,，]/g, ''));
     if (val.trim() === '' || !Number.isFinite(n)) { setErr('数字を入れてください'); return; }
@@ -51,13 +55,14 @@ export default function EditSheet({ path, label, options: opts, current, current
               {opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
           ) : text ? (
-            <input ref={inp} className="big" value={val} aria-label="文字"
-              onChange={(e) => { setVal(e.target.value); setErr(''); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') ok(); }} />
+            // 長い名前も切れずに見えるよう、折り返す欄にする（改行は入れない。Enter で確定。日本語の変換を確定する Enter では保存しない）
+            <textarea ref={area} className="big" value={val} aria-label="文字" rows={val.length > 18 ? 2 : 1} style={{ resize: 'none' }}
+              onChange={(e) => { setVal(e.target.value.replace(/\n/g, '')); setErr(''); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); ok(); } }} />
           ) : (
             <input ref={inp} className="big num" inputMode="decimal" value={val} aria-label="実測（mm）"
               onChange={(e) => { setVal(e.target.value); setErr(''); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') ok(); }} />
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) ok(); }} />
           )}
           {err ? <div className="err">{err}</div> : null}
           <div className="sheetbtns">

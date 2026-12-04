@@ -17,6 +17,8 @@ def col(c):
 # ── 1. 元図の線（方眼の点・線を除く）
 svg = []
 walls = []
+UP = []   # 下敷きの線：{d, f, fo, fr, s, sw, sd}
+UT = []   # 下敷きの文字：{t, x, y, z, c, b, r, l}
 for d in p.get_drawings():
     fill, stroke, w = d.get('fill'), d.get('color'), d.get('width') or 0
     r = d['rect']
@@ -52,6 +54,17 @@ for d in p.get_drawings():
     if fill and tuple(round(v, 1) for v in fill) == (0.0, 0.0, 0.0) and d['items'][0][0] == 're' and min(r.width, r.height) < 8:
         walls.append(r)
     svg.append(f'<path d="{dpath}" {" ".join(attrs)}/>')
+    _u = {'d': dpath}
+    if fill and 'f' in d['type']:
+        _u['f'] = col(fill)
+        if d.get('fill_opacity') is not None and d['fill_opacity'] < 1: _u['fo'] = round(d['fill_opacity'], 3)
+        if d.get('even_odd'): _u['fr'] = 1
+    if stroke and 's' in d['type']:
+        _u['s'] = col(stroke); _u['sw'] = round(w, 2)
+        if d.get('dashes') and d['dashes'] not in ('[] 0', '[] 0.0'):
+            _da = d['dashes'].split(']')[0].strip('[ ').replace(' ', ',')
+            if _da: _u['sd'] = _da
+    UP.append(_u)
 
 # 斜めの壁（多角形）も壁として当たり判定に入れる（外接矩形ではなく線分で見る）
 # ── 2. 元図の文字
@@ -70,6 +83,7 @@ for b in p.get_text('rawdict')['blocks']:
             tr = f' transform="rotate({ang:.1f} {ox:.2f} {oy:.2f})"' if abs(ang) > 1 else ''
             bb0 = s['bbox']; tl = math.hypot(bb0[2] - bb0[0], bb0[3] - bb0[1]) if False else (abs(bb0[2] - bb0[0]) if abs(dx) > 0.5 else abs(bb0[3] - bb0[1]))
             texts.append(f'<text x="{ox:.2f}" y="{oy:.2f}" font-size="{s["size"]:.1f}" fill="{fillc}"{" font-weight=\"700\"" if bold else ""} textLength="{tl:.2f}" lengthAdjust="spacingAndGlyphs"{tr}>{html.escape(t)}</text>')
+            UT.append({'t': t, 'x': round(ox, 2), 'y': round(oy, 2), 'z': round(s['size'], 1), 'c': fillc, **({'b': 1} if bold else {}), **({'r': round(ang, 1)} if abs(ang) > 1 else {}), 'l': round(tl, 2)})
             bb = s['bbox']; hgt = bb[3] - bb[1]; wid = bb[2] - bb[0]
             tb.append((bb[0] + wid * 0.02, bb[1] + hgt * 0.2, bb[2] - wid * 0.02, bb[3] - hgt * 0.12) if abs(dx) > 0.5 else (bb[0] + wid * 0.2, bb[1] + hgt * 0.02, bb[2] - wid * 0.12, bb[3] - hgt * 0.02))
 
@@ -193,6 +207,8 @@ def sym(e):
         s.append(f'<circle cx="{cx:.2f}" cy="{cy:.2f}" r="{R:.2f}" {st}/><path d="M{cx-R*0.75:.2f} {cy}C{cx-R*0.4:.2f} {cy-R*0.9:.2f} {cx-R*0.1:.2f} {cy+R*0.9:.2f} {cx:.2f} {cy}C{cx+R*0.1:.2f} {cy-R*0.9:.2f} {cx+R*0.4:.2f} {cy+R*0.9:.2f} {cx+R*0.75:.2f} {cy}" stroke="{RED}" stroke-width="0.7" fill="none"/>')
     elif k == 'tv':
         s.append(f'<g transform="translate({cx:.2f} {cy:.2f}) rotate({a})"><circle r="{R}" {st}/><path d="M{-R} 0A{R} {R} 0 0 0 {R} 0Z" fill="{RED}"/><circle r="{R*0.42:.2f}" stroke="{RED}" stroke-width="0.7" fill="#fff"/></g>')
+    elif k == 'emp':   # 空配管（器具なし・配管のみ）：破線の四角に「空」
+        s.append(f'<rect x="{cx-R:.2f}" y="{cy-R:.2f}" width="{R*2:.2f}" height="{R*2:.2f}" stroke="{RED}" stroke-width="0.8" stroke-dasharray="1.6 1.2" fill="#fff"/><text x="{cx:.2f}" y="{cy+2:.2f}" font-size="5.6" text-anchor="middle" fill="{RED}" font-weight="700">空</text>')
     elif k == 'acu':
         s.append(f'<rect x="{cx-R*1.9:.2f}" y="{cy-R*0.75:.2f}" width="{R*3.8:.2f}" height="{R*1.5:.2f}" {st}/><text x="{cx:.2f}" y="{cy+2:.2f}" font-size="5.6" text-anchor="middle" fill="{RED}" font-weight="700">AC</text>')
     elif k == 'rail':
@@ -219,9 +235,10 @@ for e in E:
     if e.get('lab'): parts.append(e['lab'])
     if e.get('g') and not e.get('nog'): parts.append(e['g'])
     if e['k'] == 'sw':
-        if e.get('cnt', 1) > 1: parts.append(f'{e["cnt"]}連推定')
-        if e.get('way') and not e.get('noway'): parts.append(('' if e.get('cnt', 1) == 1 else e['way'] + '=') + '3路推定')
-        if e['g'] == 'j': parts.append('連数不明')
+        _sf = '' if D.get('CF') else '推定'   # 連数・3路：回答で確定したら「推定」を外す
+        if e.get('cnt', 1) > 1: parts.append(f'{e["cnt"]}連{_sf}')
+        if e.get('way') and not e.get('noway'): parts.append(('' if e.get('cnt', 1) == 1 else e['way'] + '=') + '3路' + _sf)
+        if e['g'] == 'j' and not D.get('CF'): parts.append('連数不明')
     if e.get('u'): parts.append('推定')
     if e.get('q') and e['k'] != 'sw': parts.append('要確認')
     if not parts: continue
@@ -284,17 +301,17 @@ def line(t, y, fs=7.6, fill='#111', bold=False, x=LX + 4, indent=10, maxx=None):
         if i: y += fs * 1.3
         lg.append(f'<text x="{x + (indent if i else 0):.1f}" y="{y:.1f}" font-size="{fs}" fill="{fill}"{" font-weight=\"700\"" if bold else ""}>{html.escape(r)}</text>')
     return y
-KN = OrderedDict([('sw', 'スイッチ（●の数＝連数。連数・3路は推定）'), ('light', '照明（種類の記入なし）。破線の丸と「推定」＝元図の丸が不明瞭で、線の終わりを照明と推定'), ('dl', 'ダウンライト'), ('fan', '換気扇'),
-                  ('out', 'コンセント（数字＝口数・E＝接地）'), ('ac', '「空」（エアコン用？）'), ('tv', 'TV・CATV端子'), ('tel', 'TEL端子'), ('acu', 'エアコン（本体）'), ('rail', 'ライティングレール'), ('ih', 'インターホン')])
+KN = OrderedDict([('sw', 'スイッチ（●の数＝連数。' + ('連数・3路は回答で確定）' if D.get('CF') else '連数・3路は推定）')), ('light', '照明（引掛シーリング。ブラケットは文字で示す）' if D.get('CEIL') else '照明（種類の記入なし）。破線の丸と「推定」＝元図の丸が不明瞭で、線の終わりを照明と推定'), ('dl', 'ダウンライト'), ('fan', '換気扇'),
+                  ('out', 'コンセント（数字＝口数・E＝接地）'), ('ac', 'エアコン用コンセント'), ('emp', '空配管（器具なし・配管のみ）'), ('tv', 'TV・CATV端子'), ('tel', 'TEL端子'), ('acu', 'エアコン（本体）'), ('rail', 'ライティングレール'), ('ih', 'インターホン')])
 cnt = Counter(e['k'] for e in E)
 y = 36
 y = line(D['TITLE'], y, fs=11.5, bold=True, x=LX) + 14
 y = line('元図：' + D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した（方眼だけ消した）。電気は赤の手書きを記号に起こし、付く壁の内側に寄せた。高さは元図に無い（「H1200」の1か所だけ記入あり）。', y, fs=7, fill='#444', x=LX, indent=0) + 16
-y = line('凡例と数（元図の赤印と1対1・計%d）' % len(E), y, fs=9, bold=True, x=LX) + 4
+y = line(('凡例と数（計%d。「TV2」「TEL2」「TV TV」はすけまん回答で器具ごとに分けた）' if D.get('CF') else '凡例と数（元図の赤印と1対1・計%d）') % len(E), y, fs=9, bold=True, x=LX) + 4
 for kk, nm in KN.items():
     if not cnt.get(kk): continue
     y += 15
-    lg += sym(dict(k=kk, cx=LX + 10, cy=y - (9 if kk == 'rail' else 3), y2=y + 2, side='S', cnt=1, u=(kk == 'light')))
+    lg += sym(dict(k=kk, cx=LX + 10, cy=y - (9 if kk == 'rail' else 3), y2=y + 2, side='S', cnt=1, u=(kk == 'light' and not D.get('CEIL'))))
     lg.append(f'<text x="{MAXX - 14}" y="{y}" font-size="8" fill="#111" font-weight="700" text-anchor="end">{cnt.get(kk, 0)}</text>')
     y = line(nm, y, fs=7.4, x=LX + 22, indent=0, maxx=MAXX - 26)
 y += 10; y = line('・赤い小さな点と細線：文字と重なるので記号をずらした所。点が本当の位置。', y + 8, fs=7, x=LX)
@@ -312,7 +329,7 @@ for g in sorted(groups):
     lg.append(f'<text x="{LX + 4}" y="{y:.1f}" font-size="7.4" fill="{RED}" font-weight="700">{g}</text>')
     y = line('・'.join(groups[g]) + ' ← ' + ' ／ '.join(sws.get(g, ['（スイッチなし）'])), y, fs=7.2, x=LX + 14)
 y += 16
-y = line('要確認（読み切れない所）', y, fs=9, bold=True, x=LX)
+y = line('要確認（元図のまま・未回答・社内で決めること）' if D.get('CEIL') else '要確認（読み切れない所）', y, fs=9, bold=True, x=LX)
 for t in [f'{e["n"]}：{e["q"]}' for e in E if e.get('q')] + D['EXTRA_Q']:
     y = line('・' + t, y + 10, fs=7, x=LX + 4)
 y += 16
@@ -349,19 +366,22 @@ _ys = [r.y0 for r in _bx] + [r.y1 for r in _bx] + [i['y'] for i in _imgs] + [i['
 _view = {'x': round(min(_xs) - 12), 'y': round(min(_ys) - 12), 'w': round(max(_xs) - min(_xs) + 24), 'h': round(max(_ys) - min(_ys) + 24)}
 print('view', _view)
 def _r(v): return round(v / MM)
+assert all(e.get('id') for e in E) and len({e['id'] for e in E}) == len(E), 'data_*.py の器具に重ならない id が要る'
 _tel = []
-for e in E:
+for _i, e in enumerate(E):
     t = {k_: e[k_] for k_ in ('k', 'n', 'side', 'g', 'cnt', 'way', 'lab', 'q', 'u') if e.get(k_) not in (None, '')}
+    if D.get('CF') and e['k'] == 'sw': t['cf'] = True   # 連数・3路は回答で確定
     if e.get('nog'): t.pop('g', None)
-    t.update(x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
+    # id は data_*.py に書いて固定する（位置を直して作り直しても、付いていた直しが外れないように）
+    t.update(id=e['id'], x=_r(e['cx']), y=_r(e['cy']), tx=_r(e['tx']), ty=_r(e['ty']))
     if e.get('y2') is not None: t['y2'] = _r(e['y2'])
     bx = _lab.get(id(e))
     if bx: t.update(lx=_r(bx[0] - e['cx']), ly=_r(bx[1] + FS - 1.2 - e['cy']))
     _tel.append(t)
 trace = {'kind': 'trace', 'project': D['TITLE'].split('（')[0].replace('　', ' '), 'source': D['SRC'] + '（りのべっち平面＋手書き）。壁・建具・窓・寸法・部屋名は元図の線をそのまま写した下敷き',
-         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', '連数・3路は元図に書いていない。推定', '器具の高さは元図に無い'] + D['EXTRA_Q'],
+         'assumptions': ['電気は元図の赤の手書きを記号に起こした（位置は元図の赤印。文字と重なる所は少しずらし、元の位置を点で示す）', '結線は元図の手書きの曲線を細線で写した。英字は確かめ用', ('連数・3路はすけまん回答（2026-12-04）で確定' if D.get('CF') else '連数・3路は元図に書いていない。推定')] + (['読み切れない所は、すけまん回答（質疑 Q1〜Q4・Q6・Q8〜Q12、2026-12-04）で決めた'] if D.get('CEIL') else []) + D['EXTRA_Q'],
          'page': {'w': round(W), 'h': round(H)}, 'ptPerMm': MM, 'view': _view,
-         'underlay': {'svg': ''.join(svg) + ''.join(texts) + _dn, 'images': _imgs},
+         'underlay': {'paths': UP, 'texts': UT + [{'t': t_, 'x': x_, 'y': y_, 'z': FS, 'c': '#222222', 'b': 1} for (x_, y_, t_) in D.get('DARK_NOTES', [])], 'images': _imgs},
          'elec': _tel, 'notes': [{'t': t_, 'x': x_, 'y': y_, 'why': w_, 'c': c_} for (t_, x_, y_, w_, c_) in NOTES], 'extraQ': D['EXTRA_Q']}
 json.dump(trace, open(OUT.replace('.svg', '_trace.json'), 'w'), ensure_ascii=False)
 print('trace json KB', os.path.getsize(OUT.replace('.svg', '_trace.json')) // 1024)

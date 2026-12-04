@@ -208,3 +208,45 @@ h3.sh{font-size:12px;margin:8px 0 3px}
 .selpop .mini[aria-label="閉じる"]{min-width:44px}
 .selpop .danger{margin-left:auto}
 .selpop .warn{flex-basis:100%;color:#c92a2a;font-size:13px}
+/* 元図トレース（kind: 'trace'）。作業用なので横幅を図に使い、図の上は1行に詰める */
+.app.wide{max-width:none}
+.app.wide .sum{padding:4px 12px 2px}
+.x{min-width:44px;min-height:44px}
+.tr{position:relative}
+.trbar{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:12px;min-width:0}
+.trbar .tool{min-height:40px}
+.trbar .tool[aria-pressed="true"]{background:#e08a00;color:#fff;border-color:#e08a00}
+.trbar .seg{display:inline-flex;border:1px solid #ddd;border-radius:6px;overflow:hidden;flex:none}
+.trbar .seg button{border:0;background:#fff;padding:0 10px;font-size:12px}
+.trbar .seg button[aria-pressed="true"]{background:#e08a00;color:#fff}
+.trbar .hint.one{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trbar .zoom{margin:0 0 0 auto;flex:none}
+.trbar .zoom button{padding:0 8px}
+.trgrid{display:flex;flex-direction:column;gap:6px}
+.trfig{position:relative;min-width:0}
+.trscroll{overscroll-behavior:contain}
+.trbanner{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:8px;background:#fff4e5;border:1px solid #e08a00;border-radius:6px;padding:2px 4px 2px 10px;font-size:13px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.trbanner .mini{min-height:40px}
+.trside{order:-1;min-width:0}
+.trside .palette{flex-wrap:nowrap;overflow-x:auto;margin:0;padding-bottom:2px;scrollbar-width:thin}
+.trside .palette button{flex:none;font-size:11px;letter-spacing:-.03em}
+.trside .palette .plab{flex:none;font-size:11px;color:var(--ink-dim)}
+.tpop{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;flex-direction:column;gap:4px;background:#fff;border-top:2px solid #e08a00;padding:6px 10px calc(env(safe-area-inset-bottom) + 8px);font-size:14px;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
+.tpop .selrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tpop .selrow>b{flex:1;min-width:0;overflow-wrap:anywhere}
+.tpop .mini{min-height:40px}
+.tpop .x44{min-width:44px;min-height:44px;font-size:18px}
+.tpop .danger{color:#e03131;border-color:#e03131}
+@media (min-width:1100px){
+  .app.wide .sum .chip,.app.wide .sum .link{min-height:32px}
+  .trgrid.on{display:grid;grid-template-columns:minmax(0,1fr) 300px;align-items:start;gap:8px}
+  .trgrid.on .trside{order:0;position:sticky;top:112px;display:flex;flex-direction:column;gap:8px;max-height:calc(100dvh - 120px);overflow:auto}
+  .trgrid.on .trside .palette{flex-wrap:wrap;overflow:visible}
+  .trgrid.on .tpop{position:static;border:1px solid #e08a00;border-radius:6px;box-shadow:none;padding:6px 8px}
+}
+@media (max-width:600px){
+  .trbar{flex-wrap:wrap}
+  .trbar .hint.one{display:none}
+  .trbar .zoom button{padding:0 7px}
+}
+.trscroll svg{margin:0 auto}
