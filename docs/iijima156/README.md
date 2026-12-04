@@ -24,7 +24,11 @@
   - ちょんと押すと「図の文字・名前・種類・結線の英字」を直す、複製、削除
   - 「足す」で器具を置く
 - 直したものは、今の実測と同じ記録（sz_measurements）に1件ずつ残る。元に戻すで戻せる
-  - path：`t.<番号>.x/y/lab/n/k/g`、足すのは `t+.<時刻>`、削除は `t.<番号>.k = '-'`
+  - 器具は変わらない id（元図の器具は `e01`〜、足した器具は足すときに作る）で指す。配列の番号は使わない（足した行の届く順でずれるため）
+  - path：`t.<id>.x/y/lab/n/k/g`、足すのは `t+.<id>`、削除は `t.<id>.k = '-'`（種類を選び直すと戻る。一覧の「消した器具」）
+  - つまんで動かした x・y は同じ「まとめ」の印（note）で保存し、元に戻す1回で両方戻る
+- 下敷きは線・文字・画像のデータ（`underlay.paths/texts/images`）で持ち、画面は React で描く。SVG・HTML の文字列は持たない
+  - 貼り付け・読み込みの両方で `validateTrace` が確かめる（線の文字・色・PNG の data だけ・id の重なり）
 - 壁・建具・寸法は下敷きなので動かない（直すなら元図から起こし直す）
 - データ：`lib/sz/models/iijima156_1f_trace.json`・`iijima156_2f_trace.json`（`redraw.py` が作る `*_trace.json`）。見本は `/?demo=iijima1`・`/?demo=iijima2`
 - 型と処理：`lib/sz/trace.ts`、画面：`components/PlanTrace.tsx`、テスト：`tests/run.ts` の 12
