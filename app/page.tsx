@@ -3,12 +3,14 @@
  * 入口。ログイン → 現場の一覧（工程表の gk_sites）→ 図面 → 本体。
  * 場所は URL の ?site=&d= に持つ（再読み込み・共有しても同じ画面に戻れる）。
  * ?demo を付けると Supabase 無しで見本（ピクセル新宿405）を触れる。保存はされない。
+ * ?demo=win（ウィン青山339）、?demo=iijima1・iijima2（26-156 栄区飯島町 1階・2階）も開ける。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { createClient, hasSupabaseConfig } from '../lib/supabase';
 import { PIXEL405, type Model } from '../lib/sz/model';
 import { WIN339 } from '../lib/sz/models/win339';
+import { IIJIMA156_1F, IIJIMA156_2F } from '../lib/sz/models/iijima156';
 import { isBands, type AnyModel } from '../lib/sz/engine';
 import { demoStore, supabaseStore, type DrawingRow, type SiteRow, type Store } from '../lib/sz/store';
 import DrawingApp from '../components/DrawingApp';
@@ -29,7 +31,7 @@ const writeLoc = (l: Loc) => {
 export default function Page() {
   const [demo, setDemo] = useState<string | null | undefined>(undefined);
   useEffect(() => { const sp = new URLSearchParams(window.location.search); setDemo(sp.has('demo') ? (sp.get('demo') || '405') : null); }, []);
-  const demoS = useMemo(() => (demo === 'win' ? demoStore(WIN339) : demoStore(PIXEL405)), [demo]);
+  const demoS = useMemo(() => demoStore(demo === 'win' ? WIN339 : demo === 'iijima1' ? IIJIMA156_1F : demo === 'iijima2' ? IIJIMA156_2F : PIXEL405), [demo]);
   if (demo === undefined) return null;
   if (demo) return <Shell store={demoS} me="見本" onSignOut={null} />;
   return <Authed />;

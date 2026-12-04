@@ -164,3 +164,22 @@ eq('見本はスイッチの相手がそろっている', wb({}).some((a) => a.t
 console.log(`${pass} passed, ${fail} failed (with switch)`);
 if (fail) process.exit(1);
 
+
+// 11. 26-156 栄区飯島町（電気図から起こした 1階・2階）
+import { IIJIMA156_1F, IIJIMA156_2F } from '../lib/sz/models/iijima156';
+for (const [name, M, W] of [['1階', IIJIMA156_1F, 7493], ['2階', IIJIMA156_2F, 7872.5]] as const) {
+  const gm = geoB(M);
+  eq(`飯島町${name} 帯の幅が外まわりの寸法にそろう`, Object.values(gm.band).every((b) => Math.abs(b.sum - W) < 0.01), true);
+  eq(`飯島町${name} 縦の合計が外まわりの寸法`, gm.Hy, M.totals.y);
+  const ids = new Set(M.rooms.map((r) => r.id));
+  eq(`飯島町${name} 電気の部屋がある`, (M.elec ?? []).filter((e) => !ids.has(e.room)).map((e) => e.n), []);
+  eq(`飯島町${name} 器具が部屋の中`, (M.elec ?? []).filter((e) => {
+    const r = gm.room[e.room]; const w = r.x1 - r.x0, d = r.y1 - r.y0;
+    if (e.side === 'C') return e.at > w || (e.at2 ?? 0) > d;
+    return e.at > (e.side === 'N' || e.side === 'S' ? w : d);
+  }).map((e) => e.n), []);
+  const A = checksB(applyB(M, {}));
+  eq(`飯島町${name} スイッチの結び先がある`, A.filter((a) => a.t.endsWith(' のスイッチ')).map((a) => a.t), []);
+}
+console.log(`${pass} passed, ${fail} failed (with iijima156)`);
+if (fail) process.exit(1);
