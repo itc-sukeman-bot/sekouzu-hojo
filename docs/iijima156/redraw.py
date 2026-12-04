@@ -23,18 +23,24 @@ for d in p.get_drawings():
     if fill and round(fill[0], 2) == 0.91 and r.width < 3 and r.height < 3: continue        # 方眼の点
     if stroke and round(stroke[0], 2) == 0.91 and max(r.width, r.height) > 500: continue    # 方眼の線
     parts = []
+    last = None   # つながった線は1本の道にする（多角形の塗りが閉じるように）
     for it in d['items']:
         k = it[0]
-        if k == 'l': parts.append(f'M{it[1].x:.2f} {it[1].y:.2f}L{it[2].x:.2f} {it[2].y:.2f}')
-        elif k == 'c': parts.append(f'M{it[1].x:.2f} {it[1].y:.2f}C{it[2].x:.2f} {it[2].y:.2f} {it[3].x:.2f} {it[3].y:.2f} {it[4].x:.2f} {it[4].y:.2f}')
-        elif k == 're': q = it[1]; parts.append(f'M{q.x0:.2f} {q.y0:.2f}H{q.x1:.2f}V{q.y1:.2f}H{q.x0:.2f}Z')
-        elif k == 'qu': q = it[1]; parts.append(f'M{q.ul.x:.2f} {q.ul.y:.2f}L{q.ur.x:.2f} {q.ur.y:.2f}L{q.lr.x:.2f} {q.lr.y:.2f}L{q.ll.x:.2f} {q.ll.y:.2f}Z')
+        if k in ('l', 'c'):
+            a = it[1]
+            if last is None or abs(a.x - last.x) > 0.01 or abs(a.y - last.y) > 0.01: parts.append(f'M{a.x:.2f} {a.y:.2f}')
+            if k == 'l': parts.append(f'L{it[2].x:.2f} {it[2].y:.2f}'); last = it[2]
+            else: parts.append(f'C{it[2].x:.2f} {it[2].y:.2f} {it[3].x:.2f} {it[3].y:.2f} {it[4].x:.2f} {it[4].y:.2f}'); last = it[4]
+        elif k == 're': q = it[1]; parts.append(f'M{q.x0:.2f} {q.y0:.2f}H{q.x1:.2f}V{q.y1:.2f}H{q.x0:.2f}Z'); last = None
+        elif k == 'qu': q = it[1]; parts.append(f'M{q.ul.x:.2f} {q.ul.y:.2f}L{q.ur.x:.2f} {q.ur.y:.2f}L{q.lr.x:.2f} {q.lr.y:.2f}L{q.ll.x:.2f} {q.ll.y:.2f}Z'); last = None
+    if fill and 'f' in d['type'] and parts and not parts[-1].endswith('Z'): parts.append('Z')
     if not parts: continue
     dpath = ''.join(parts)
     if d['type'] in ('f', 'fs') and d.get('closePath', True):
         pass
     attrs = []
     attrs.append(f'fill="{col(fill)}"' if fill and 'f' in d['type'] else 'fill="none"')
+    if fill and d.get('even_odd'): attrs.append('fill-rule="evenodd"')
     if fill and d.get('fill_opacity') is not None and d['fill_opacity'] < 1: attrs.append(f'fill-opacity="{d["fill_opacity"]:.2f}"')
     if stroke and d.get('stroke_opacity') is not None and d['stroke_opacity'] < 1: attrs.append(f'stroke-opacity="{d["stroke_opacity"]:.2f}"')
     if stroke and 's' in d['type']:

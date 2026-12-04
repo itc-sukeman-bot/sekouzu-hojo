@@ -32,6 +32,9 @@ for (x, y, rad) in MARKS:
 for (a_, b_, c_, d_) in _D.get('NOT_WIRE', []):
     keep[int(b_ * S):int(d_ * S), int(a_ * S):int(c_ * S)] = False
 
+# 元図の黒い線（壁・斜め壁の二重線）の上は結線を描かない（重なって見分けにくいので、壁の所で切る）
+base_dark = (base[..., 0] < 110) & (base[..., 1] < 110) & (base[..., 2] < 110)
+keep &= ~base_dark
 sk = skeletonize(keep)
 lab = label(sk, connectivity=2)
 sizes = np.bincount(lab.ravel())
