@@ -115,7 +115,7 @@ export function validateTrace(m: unknown): string | null {
   if (!Array.isArray(t.elec)) return '器具の一覧がない';
   const ids = new Set<string>();
   for (const e of t.elec) {
-    if (!cleanElec(e)) return `器具の形がおかしい（${String((e as TElec)?.n ?? '')}）`;
+    if (!cleanElec(e)) return `器具の形がおかしい（${String((e as TElec)?.n || (e as TElec)?.id || `${t.elec.indexOf(e) + 1}番目`)}）`;
     if (ids.has(e.id)) return `器具の id が重なっている（${e.id}）`;
     ids.add(e.id);
   }

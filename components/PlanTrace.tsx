@@ -122,21 +122,30 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
   // 図の文字：拡大したら画面上10pxを保つ。全体表示では大きくしすぎると隣と重なるので 9pt まで
   const labFs = Math.max(7.4, Math.min(10 / sc, 9));
 
-  // 拡大・縮小しても、枠の中央が図の同じ所を指すように（図が枠より細いときの左右の余白も計算に入れる）
-  const prev = useRef({ zoom, ox: 0, oy: 0, cw: 0, ch: 0 });
-  useLayoutEffect(() => {
+  // 拡大・縮小しても、枠の中央が図の同じ所を指すように。
+  // 見ている所は図の上の座標（pt）で覚え、人がスクロールしたときだけ更新する（縮小で図が枠より小さくなり
+  // ブラウザが位置を切り詰めても、覚えた所は変えない。次に拡大したとき元の所へ戻れる）
+  const focal = useRef<{ x: number; y: number } | null>(null);
+  const quietUntil = useRef(0);
+  const svgOrigin = (el: HTMLDivElement, sv: SVGSVGElement) => {
+    const a = el.getBoundingClientRect(), r = sv.getBoundingClientRect();
+    return { ox: r.left - a.left + el.scrollLeft, oy: r.top - a.top + el.scrollTop };
+  };
+  const onScroll = () => {
     const el = box.current, sv = svgRef.current;
-    if (!el || !sv) return;
-    const ox = sv.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
-    const oy = sv.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
-    const p = prev.current;
-    prev.current = { zoom, ox, oy, cw: el.clientWidth, ch: el.clientHeight };
-    if (p.zoom === zoom) return;
-    const r = zoom / p.zoom;
-    // もとの中心は拡大前の枠の大きさで求める（スマホは拡大で枠の高さが変わる）
-    el.scrollLeft = (el.scrollLeft + p.cw / 2 - p.ox) * r + ox - el.clientWidth / 2;
-    el.scrollTop = (el.scrollTop + p.ch / 2 - p.oy) * r + oy - el.clientHeight / 2;
-  }, [zoom, box, Wz]);
+    if (!el || !sv || performance.now() < quietUntil.current) return;
+    const { ox, oy } = svgOrigin(el, sv);
+    focal.current = { x: V.x + (el.scrollLeft + el.clientWidth / 2 - ox) / sc, y: V.y + (el.scrollTop + el.clientHeight / 2 - oy) / sc };
+  };
+  useLayoutEffect(() => {
+    const el = box.current, sv = svgRef.current, f = focal.current;
+    if (!el || !sv || !f) return;
+    const { ox, oy } = svgOrigin(el, sv);
+    quietUntil.current = performance.now() + 200;
+    el.scrollLeft = ox + (f.x - V.x) * sc - el.clientWidth / 2;
+    el.scrollTop = oy + (f.y - V.y) * sc - el.clientHeight / 2;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom]);
 
   // 選んだ記号・直している記号が、メニューやシートの下に隠れないように動かす
   const focusId = editId ?? sel;
@@ -193,7 +202,8 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
     const e = best;
     dragger.start(ev, {
       paths: [`t.${e.id}.x`, `t.${e.id}.y`], axis: 'xy',
-      calc: (dx, dy) => [Math.round(e.x + dx), Math.round(e.y + dy)],
+      // 図の外へは出さない（表示範囲の中に収める）
+      calc: (dx, dy) => [Math.round(Math.min(Math.max(e.x + dx, V.x / k), (V.x + V.w) / k)), Math.round(Math.min(Math.max(e.y + dy, V.y / k), (V.y + V.h) / k))],
       label: (v) => `${e.n}　${Math.round(Number(v[0]) - e.x)}, ${Math.round(Number(v[1]) - e.y)}mm`,
       onTap: () => setSel(sel === e.id ? null : e.id),
     });
@@ -214,7 +224,8 @@ export default function PlanTrace({ S, changed, onEdit, drag, tools, editing }: 
       <div className={'trgrid' + (drag ? ' on' : '')}>
         <div className="trfig">
           {placing ? <div className="trbanner" role="status">「{T_NAME[placing]}」を置く所をタップ<button className="mini" onClick={() => setPlacing(null)}>やめる</button></div> : null}
-          <div ref={box} className="fig scroll trscroll" style={{ maxHeight: fitH + 2, paddingBottom: covered ? '55vh' : undefined }}>
+          <div ref={box} className="fig scroll trscroll" style={{ maxHeight: fitH + 2, paddingBottom: covered ? '55vh' : undefined }}
+            onScroll={onScroll}>
             <svg ref={svgRef} width={Wz} height={Hz} viewBox={`${V.x} ${V.y} ${V.w} ${V.h}`} role="img" aria-label="施工図補助 元図トレース" fontFamily="'IPAGothic','Hiragino Sans',sans-serif"
 >
               <rect x={V.x} y={V.y} width={V.w} height={V.h} fill="#fff" />

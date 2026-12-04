@@ -128,7 +128,14 @@ export default function DrawingApp({ store, siteId, drawingId, base, title, read
   // 図面に無い面が選ばれていたら最初の面へ（URL で指定した面は残す）
   useEffect(() => { setElev((cur) => (elevs.some((x) => x.key === cur) ? cur : elevs[0].key)); }, [elevs]);
   // この図面に無いタブ（元図トレースの展開図、内寸計画）が URL で選ばれていたら平面へ
-  useEffect(() => { if ((tab === 'elev' && st.v3) || (tab === 'naisun' && !st.v2)) setTab('plan'); }, [tab, st]);
+  useEffect(() => {
+    if ((tab === 'elev' && st.v3) || (tab === 'naisun' && !st.v2)) {
+      setTab('plan');
+      // URL の tab も消す（再読み込み・共有で同じことが起きないように）
+      const sp = new URLSearchParams(window.location.search); sp.delete('tab'); sp.delete('e');
+      const q = sp.toString(); window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : ''));
+    }
+  }, [tab, st]);
   // 元図トレースは「実際に効いた行」だけを変更にする（壊れた行・無い器具の行・空の名前は出さない）
   const changed = useMemo(() => new Set(Object.keys(ov).filter((p) => (st.v3
     ? (p.startsWith('t+.') ? eng.current(st, p) != null : String(eng.current(st, p)) !== String(eng.plan(p)))
